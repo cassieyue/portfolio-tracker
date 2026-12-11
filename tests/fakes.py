@@ -2,6 +2,8 @@
 from datetime import date
 from typing import Literal
 
+import hashlib
+
 import numpy as np
 import pandas as pd
 
@@ -15,12 +17,12 @@ FX = {"HKD": 0.128}
 
 
 def _seed(text: str) -> int:
-    return sum(ord(c) for c in text)  # stable, unlike salted hash()
+    return int.from_bytes(hashlib.sha256(text.encode()).digest()[:4], "big")  # stable
 
 
 class FakeMarket:
     def __init__(self, prices: pd.DataFrame | None = None, meta: dict | None = None,
-                 fail: bool = False, splits: dict | None = None,
+                 fail: bool = False, splits: dict[str, pd.Series] | None = None,
                  fund_sectors: dict | None = None):
         self._prices = prices
         self._meta = meta or {}
@@ -72,7 +74,10 @@ class FakeMarket:
 
     def splits(self, ticker: str) -> pd.Series:
         self._check()
-        return pd.Series(self._splits.get(ticker, []), dtype=float)
+        s = self._splits.get(ticker)
+        if s is None:
+            return pd.Series([], index=pd.DatetimeIndex([]), dtype=float)
+        return s
 
     def meta(self, ticker: str) -> dict:
         self._check()
@@ -86,8 +91,7 @@ class FakeMarket:
         return dict(self._fund_sectors.get(ticker, {}))
 
     def ticker_exists(self, ticker: str) -> bool:
-        self._check()
-        return True
+        return not self.fail
 
     def refresh(self) -> None:
         return None

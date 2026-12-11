@@ -169,3 +169,14 @@ def test_download_failure_without_cache_raises(tmp_path, install):
 def test_ticker_exists_true(tmp_path, install):
     install({"AAA": bday_series({"2024-01": 100.0})})
     assert MarketData(tmp_path).ticker_exists("AAA") is True
+
+
+def test_factors_weekly_many_weeks_per_month(tmp_path, install, monkeypatch):
+    _french(monkeypatch)
+    months = {f"2024-{m:02d}": 100.0 + m for m in range(1, 7)}
+    install({"VTI": bday_series(months), "^IRX": bday_series({m: 5.0 for m in months})})
+    f = MarketData(tmp_path).factors(date(2024, 1, 1), date(2024, 6, 28), "W")
+    assert len(f) >= 20 and f.index.is_unique
+    assert f.loc["2024-02-23", "RF"] == pytest.approx(1.004 ** (12 / 52) - 1)
+    assert f.loc["2024-05-24", "RF"] == pytest.approx((1 + 0.05 / 12) ** (12 / 52) - 1)
+    assert f.loc["2024-05-24", "stand_in"] and not f.loc["2024-01-26", "stand_in"]

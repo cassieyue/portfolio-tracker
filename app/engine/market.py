@@ -201,8 +201,8 @@ class MarketData:
         else:
             vti_w = self._close("VTI").resample("W-FRI").last().pct_change().dropna()
             me = vti_w.index.to_period("M").to_timestamp(how="end").normalize()
-            rf_m = monthly["RF"].reindex(monthly.index.union(me)).ffill().reindex(me)
-            rf_w = pd.Series(((1 + rf_m.to_numpy()) ** (12 / 52)) - 1, index=vti_w.index)
+            rf_m = monthly["RF"].reindex(monthly.index.union(me.unique())).ffill()
+            rf_w = pd.Series(((1 + rf_m.loc[me].to_numpy()) ** (12 / 52)) - 1, index=vti_w.index)
             out = pd.DataFrame({"MKTRF": vti_w - rf_w, "SMB": float("nan"), "HML": float("nan"),
                                 "UMD": float("nan"), "RF": rf_w,
                                 "stand_in": me > last_french})

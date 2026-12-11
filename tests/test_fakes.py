@@ -28,7 +28,10 @@ def test_fake_market_shapes():
         assert not f.isna().any().any()
     assert len(fm.factors(s, e, "M")) == 36
     assert fm.splits("AAA").empty
-    assert FakeMarket(splits={"AAA": pd.Series([2.0])}).splits("AAA").tolist() == [2.0]
+    assert isinstance(fm.splits("AAA").index, pd.DatetimeIndex)
+    sp = pd.Series([2.0], index=pd.to_datetime(["2020-08-31"]))
+    got = FakeMarket(splits={"AAA": sp}).splits("AAA")
+    assert got.tolist() == [2.0] and isinstance(got.index, pd.DatetimeIndex)
     m = fm.meta("V")
     assert set(m) == {"name", "quote_type", "category", "sector", "market_cap", "currency", "country"}
     assert m["sector"] == "Financials" and fm.meta("BBB.HK")["currency"] == "HKD"
@@ -45,3 +48,10 @@ def test_fake_prices_override_and_fail():
         bad.daily_close_local(["AAA"], date(2024, 1, 2), date(2024, 1, 5))
     with pytest.raises(MarketDataError):
         bad.meta("AAA")
+    assert bad.ticker_exists("AAA") is False
+
+
+def test_fake_series_differ_per_ticker():
+    fm = FakeMarket()
+    a = fm.daily_close_local(["VTI", "QQQ"], date(2022, 1, 1), date(2023, 1, 1))
+    assert not a["VTI"].equals(a["QQQ"]) and a["VTI"].corr(a["QQQ"]) < 0.99
