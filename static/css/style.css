@@ -168,3 +168,37 @@ details.why p { margin: 4px 0; }
   .topbar-inner { flex-wrap: wrap; gap: 12px; padding: 12px 16px; }
   .container { padding: 16px; }
 }
+
+/* ---------- My Portfolio ---------- */
+.page-grid { display: grid; gap: 20px; min-width: 0; }
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.controls-bar { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+.inline-form { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.card-head h2 { margin-bottom: 0; }
+h3.sub { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 10px; }
+.chart-box { position: relative; height: 280px; }
+
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.kpi { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+.kpi-label { font-size: 12px; color: var(--muted); font-weight: 500; }
+.kpi-value { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.stack-bar { display: flex; height: 18px; border-radius: 6px; overflow: hidden; background: var(--bg); }
+.seg-0 { background: #1f4b99; }
+.seg-1 { background: #e07b39; }
+.seg-2 { background: #2a9d8f; }
+.legend-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 6px; }
+.legend-list li { display: flex; align-items: center; gap: 8px; }
+.legend-list .num { margin-left: auto; font-variant-numeric: tabular-nums; }
+.swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+
+.stat-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; margin: 0; }
+.stat-list dt { font-size: 12px; color: var(--muted); }
+.stat-list dd { margin: 0; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.data-table .total-row th, .data-table .total-row td { font-weight: 600; border-top: 2px solid var(--border); }
+.notes-list { margin: 0; padding-left: 18px; color: var(--muted); }
+
+@media (max-width: 960px) {
+  .grid-2 { grid-template-columns: 1fr; }
+}

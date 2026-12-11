@@ -241,7 +241,8 @@ def test_static_index_served(client):
 
 
 @pytest.mark.parametrize("path", ["/js/main.js", "/js/api.js", "/js/charts.js",
-                                  "/js/trades.js", "/css/style.css"])
+                                  "/js/trades.js", "/js/portfolio.js",
+                                  "/css/style.css"])
 def test_frontend_assets_served(client, path):
     assert client.get(path).status_code == 200
 
@@ -262,3 +263,28 @@ def test_example_csv_imports_cleanly(client):
     assert client.post("/api/import/commit", json={"rows": rows}).json()["added"] == len(rows)
     held = {h["ticker"] for h in client.get("/api/holdings").json()["holdings"]} - {"CASH"}
     assert held == {"AAPL", "MSFT", "VOO", "AGG"}
+
+
+# Every key static/js/portfolio.js reads from GET /api/profile.
+PROFILE_KEYS = {"holdings", "value_series", "cumulative", "metrics", "benchmark",
+                "contribution", "concentration", "asset_class", "risk_contribution",
+                "correlation", "sectors", "look_through", "brinson", "carhart",
+                "allocation", "stand_in_periods", "notes"}
+
+
+@pytest.mark.parametrize("freq", ["M", "W"])
+def test_profile_for_example_csv_has_every_key_the_page_reads(client, freq):
+    from pathlib import Path
+    csv = (Path(__file__).resolve().parent.parent / "examples" / "example_trades.csv")
+    rows = client.post("/api/import/preview",
+                       files={"file": ("x.csv", csv.read_bytes(), "text/csv")}).json()["rows"]
+    client.post("/api/import/commit", json={"rows": rows})
+    body = client.get(f"/api/profile?freq={freq}").json()
+    assert PROFILE_KEYS <= set(body)
+    assert set(body["cumulative"]) >= {"dates", "portfolio", "spy", "mkt"}
+    assert set(body["benchmark"]) >= {"portfolio", "spy", "excess", "start", "end"}
+    assert set(body["contribution"]) == {"records", "total"}
+    assert set(body["correlation"]) >= {"tickers", "matrix", "avg", "read"}
+    assert all(set(m) == {"value", "reason"} for m in body["metrics"].values())
+    assert all({"ticker", "weight"} <= set(h) for h in body["holdings"])
+    assert all(set(a) == {"bucket", "target", "actual"} for a in body["allocation"])
