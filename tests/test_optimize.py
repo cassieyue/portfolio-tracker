@@ -82,3 +82,34 @@ def test_check_cap_raises():
     with pytest.raises(ValueError, match="cap must be at least 1/N"):
         opt.check_cap(4, 0.2)
     opt.check_cap(4, 0.25)
+
+
+class _Fail:
+    success = False
+    message = "forced"
+    x = np.zeros(4)
+
+
+def test_max_sharpe_raises_on_nonconvergence(monkeypatch):
+    df = _returns()
+    monkeypatch.setattr(opt.sco, "minimize", lambda *a, **k: _Fail())
+    with pytest.raises(opt.OptimizationError, match="forced"):
+        opt.max_sharpe(df, _rf(df))
+
+
+def test_rolling_nan_row_for_failed_window(monkeypatch):
+    df = _returns(n=63)
+    real = opt.max_sharpe
+    calls = {"n": 0}
+
+    def flaky(*a, **k):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise opt.OptimizationError("boom")
+        return real(*a, **k)
+
+    monkeypatch.setattr(opt, "max_sharpe", flaky)
+    out = opt.rolling(df, _rf(df), window=60)
+    assert len(out) == 4
+    assert out.iloc[1].isna().all()
+    assert out.drop(out.index[1]).notna().all().all()

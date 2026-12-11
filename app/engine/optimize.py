@@ -7,6 +7,10 @@ import scipy.optimize as sco
 _SCALE = 1e4
 
 
+class OptimizationError(ValueError):
+    pass
+
+
 def check_cap(n: int, cap: float) -> None:
     if cap < 1 / n - 1e-9:
         raise ValueError(f"cap must be at least 1/N = {1 / n:.4f}")
@@ -18,9 +22,12 @@ def neg_sharpe(w, returns: pd.DataFrame, rf: pd.Series, k: int = 12) -> float:
     return -(ex.mean() / ex.std()) * np.sqrt(k)
 
 
-def _solve(fun, n, bounds, extra_constraints=()):
+def _solve(fun, n, bounds, extra_constraints=(), name=None):
     cons = [{"type": "eq", "fun": lambda w: w.sum() - 1}, *extra_constraints]
-    return sco.minimize(fun, x0=np.full(n, 1 / n), bounds=bounds, constraints=cons)
+    res = sco.minimize(fun, x0=np.full(n, 1 / n), bounds=bounds, constraints=cons)
+    if name and not res.success:
+        raise OptimizationError(f"{name} optimization did not converge: {res.message}")
+    return res
 
 
 def max_sharpe(returns, rf, cap: float = 1.0, allow_short: bool = False) -> pd.Series:
@@ -28,7 +35,7 @@ def max_sharpe(returns, rf, cap: float = 1.0, allow_short: bool = False) -> pd.S
     if not allow_short:
         check_cap(n, cap)
     bounds = None if allow_short else [(0, cap)] * n
-    res = _solve(lambda w: neg_sharpe(w, returns, rf), n, bounds)
+    res = _solve(lambda w: neg_sharpe(w, returns, rf), n, bounds, name="max-Sharpe")
     return pd.Series(res.x, index=returns.columns)
 
 
@@ -36,7 +43,7 @@ def gmvp(returns, cap: float = 1.0) -> pd.Series:
     n = returns.shape[1]
     check_cap(n, cap)
     cov = returns.cov().values
-    res = _solve(lambda w: _SCALE * (w @ cov @ w), n, [(0, cap)] * n)
+    res = _solve(lambda w: _SCALE * (w @ cov @ w), n, [(0, cap)] * n, name="GMVP")
     return pd.Series(res.x, index=returns.columns)
 
 
@@ -45,10 +52,15 @@ def clean(w: pd.Series) -> pd.Series:
 
 
 def rolling(returns, rf, window: int, cap: float = 1.0) -> pd.DataFrame:
+    """Windowed max-Sharpe weights. A window whose solve fails gets a NaN row (no rebalance)."""
     rows = {}
     for end in range(window, len(returns) + 1):
         r = returns.iloc[end - window:end]
-        rows[returns.index[end - 1]] = clean(max_sharpe(r, rf.loc[r.index], cap=cap))
+        try:
+            w = clean(max_sharpe(r, rf.loc[r.index], cap=cap))
+        except OptimizationError:
+            w = pd.Series(np.nan, index=returns.columns)
+        rows[returns.index[end - 1]] = w
     return pd.DataFrame.from_dict(rows, orient="index", columns=returns.columns)
 
 
