@@ -484,6 +484,8 @@ async function onFileChosen(ev) {
   } catch (err) {
     box.innerHTML = `<p class="form-msg error">${esc(err.message)}</p>`;
     return;
+  } finally {
+    ev.target.value = ""; // so re-picking the same (fixed) file fires `change` again
   }
   renderPreview();
 }
