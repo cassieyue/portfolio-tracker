@@ -120,13 +120,34 @@ def _units_frame(entries: list[Entry], close_local: pd.DataFrame,
     return units.mask(units.abs() < _ZERO, 0.0)
 
 
+def _valuation_prices(close_local: pd.DataFrame, fx: pd.DataFrame) -> pd.DataFrame:
+    """Local close x fx, each forward-filled without limit from its first value on, so a
+    halt, delisting or stale cache keeps a held position at its last known price."""
+    return close_local.ffill() * fx.reindex_like(close_local).ffill()
+
+
+def price_age(close_local: pd.DataFrame, tickers) -> dict[str, int]:
+    """Business days after the last available close, for tickers whose column ends in
+    NaN (rows after the last valid value). Tickers with a current close are omitted."""
+    out = {}
+    for t in tickers:
+        col = close_local[t]
+        last = col.last_valid_index()
+        if last is None:
+            continue
+        n = int((col.index > last).sum())
+        if n:
+            out[t] = n
+    return out
+
+
 def daily_state(entries: list[Entry], close_local: pd.DataFrame, fx: pd.DataFrame, *,
                 splits: dict[str, pd.Series]) -> pd.DataFrame:
     """Columns value (holdings USD + cash), cash, flow (deposits - withdrawals + implied
     deposits). A day's cash shortfall after all its entries becomes an implied deposit."""
     units = _units_frame(entries, close_local, splits)
     idx, tickers = units.index, list(units.columns)
-    held = units * close_local.loc[idx, tickers] * fx.loc[idx, tickers]
+    held = units * _valuation_prices(close_local, fx).loc[idx, tickers]
     holdings = held.where(units != 0, 0.0).sum(axis=1)
 
     by_day: dict[pd.Timestamp, list[Entry]] = {}
@@ -158,13 +179,18 @@ def daily_state(entries: list[Entry], close_local: pd.DataFrame, fx: pd.DataFram
 
 
 def period_returns(state: pd.DataFrame, freq: Literal["M", "W"]) -> pd.Series:
-    """Time-weighted period returns, flows at period end: r = (V_t - F_t) / V_{t-1} - 1."""
+    """Time-weighted period returns, daily-linked: each day d = (V_t - F_t) / V_{t-1} - 1
+    (that day's flow at its close), skipped when V_{t-1} <= 0; a period compounds its days.
+    The inception period (no prior period-end value) and periods starting from zero value
+    are dropped."""
     rule = {"M": "ME", "W": "W-FRI"}[freq]
-    v = state["value"].resample(rule).last()
-    f = state["flow"].resample(rule).sum()
-    prev = v.shift(1)
-    r = (v - f) / prev - 1
-    return r[prev.notna() & (prev != 0)]
+    v, f = state["value"], state["flow"]
+    prev_day = v.shift(1)
+    ok = prev_day > 0
+    d = ((v - f) / prev_day - 1)[ok]
+    r = (1 + d).resample(rule).prod() - 1
+    prev = v.resample(rule).last().shift(1).reindex(r.index)
+    return r[prev.notna() & (prev > 0)]
 
 
 def current_holdings(entries: list[Entry], close_local: pd.DataFrame, fx: pd.DataFrame,
@@ -178,11 +204,12 @@ def current_holdings(entries: list[Entry], close_local: pd.DataFrame, fx: pd.Dat
     last = units.name
     _, shares, basis = _walk(entries, close_local, splits, fx)
 
+    px = _valuation_prices(close_local, fx)
     rows = {}
     for t, u in units.items():
         if abs(u) < _ZERO:
             continue
-        price = close_local.at[last, t] * fx.at[last, t]
+        price = px.at[last, t]
         mv = u * price
         rows[t] = {"shares": shares[t], "avg_cost_usd": basis[t] / shares[t],
                    "last_price_usd": price, "market_value": mv,

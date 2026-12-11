@@ -536,7 +536,7 @@ function renderBrinson(p) {
           ${cols.map(([k]) => `<td class="num ${effect.has(k) ? signClass(r[k]) : ""}">${fmtPct(r[k])}</td>`).join("")}</tr>`).join("")}
       </tbody>
     </table>
-    <p class="muted small">Benchmark: your target weights; Equity vs SPY, Bonds vs AGG, Cash at the risk-free rate.</p>`;
+    <p class="muted small">Benchmark: your target weights; Equity vs SPY, Bonds vs AGG, benchmark Cash at the risk-free rate. Your own cash earns 0% (the ledger pays no interest on cash).</p>`;
 }
 
 function renderCarhart(p) {

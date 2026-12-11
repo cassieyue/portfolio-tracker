@@ -113,7 +113,7 @@ Sector for each ticker from `yfinance` `.info['sector']`, cached; ETFs/funds wit
 - Max drawdown: `(value/value.cummax()-1).min()`.
 - Turnover: sum of |target − previous drifted weights|, initial purchase excluded, as in Final Project Q14.
 - Carhart: `smf.ols('ex ~ MKTRF + SMB + HML + UMD')` with returns in percent.
-- **Her actual portfolio's return** is time-weighted monthly: holdings valued at month-end adjusted prices, with that month's net trade cash treated as an external flow (`r = (V_end − flow) / V_start − 1`, flows assumed at month-end; my call, simple and consistent with monthly data). Because adjusted prices are used, dividends show up as return rather than cash.
+- **Her actual portfolio's return** is time-weighted and daily-linked: holdings valued at each day's adjusted close, each day's net external flow (deposits − withdrawals + implied deposits) taken at that day's close (`d = (V_t − F_t) / V_{t−1} − 1`, skipped when `V_{t−1} ≤ 0`), and a period's return is `Π(1 + d) − 1` over its days (weekly/monthly labels unchanged; the inception period and the in-progress period are dropped). Changed after the final review from month-end flow timing (`r = (V_end − flow) / V_start − 1`), which inflated a period with a large mid-period buy funded by an implied deposit. Because adjusted prices are used, dividends show up as return rather than cash.
 - Tickers with shorter history than the chosen window: the common window is shortened to the shortest-history ticker, and the UI says so.
 
 ### Data caching

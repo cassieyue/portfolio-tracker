@@ -171,3 +171,46 @@ def test_fully_sold_and_withdrawn_log_does_not_raise():
     p = build_profile(entries, FakeMarket(), TAGS, {"Large Cap": 0.6, "Bond": 0.4}, today=TODAY)
     assert p["brinson"] == {"error": "No current holdings to attribute"}
     json.dumps(p, allow_nan=False)
+
+
+def _late_listed_prices():
+    idx = pd.bdate_range("2025-01-02", "2026-11-30")
+    return pd.DataFrame({"NEW": np.linspace(10, 20, len(idx))}, index=idx)
+
+
+def test_late_listed_holding_contributes_and_gets_note():
+    entries = [_buy(date(2023, 11, 2), "AAPL", 10, 100.0), _buy(date(2025, 2, 3), "NEW", 10, 10.0)]
+    prices = _late_listed_prices()
+    p = build_profile(entries, FakeMarket(prices=prices), TAGS, TARGETS, today=TODAY)
+    rec = {r["ticker"]: r for r in p["contribution"]["records"]}
+    me = prices["NEW"].resample("ME").last()   # compounded over its available months
+    assert rec["NEW"]["return"] == pytest.approx(me.iloc[-1] / me.iloc[0] - 1)
+    assert rec["NEW"]["contribution"] is not None
+    assert "NEW has price history only since 2025-01-02" in p["notes"]
+    equity = next(r for r in p["brinson"] if r["bucket"] == "Equity")
+    expected = (sum(r["weight"] * r["return"] for r in rec.values())
+                / sum(r["weight"] for r in rec.values()))
+    assert equity["rp"] == pytest.approx(expected)   # NEW not dropped from Equity
+
+
+def test_brinson_cash_segment_earns_zero_for_portfolio():
+    cash = next(r for r in _profile()["brinson"] if r["bucket"] == "Cash")
+    assert cash["rp"] == 0
+    assert cash["rb"] > 0   # benchmark cash leg compounds RF
+
+
+def test_stale_last_price_note_and_value_kept():
+    idx = pd.bdate_range("2024-01-02", "2026-11-13")   # stops 11 bdays before TODAY
+    prices = pd.DataFrame({"OLD": np.full(len(idx), 50.0)}, index=idx)
+    entries = [_buy(date(2024, 1, 3), "OLD", 10, 50.0), _buy(date(2024, 1, 3), "AAPL", 1, 100.0)]
+    p = build_profile(entries, FakeMarket(prices=prices), TAGS, TARGETS, today=TODAY)
+    assert "OLD: last price is 11 business days old" in p["notes"]
+    old = next(h for h in p["holdings"] if h["ticker"] == "OLD")
+    assert old["market_value"] == pytest.approx(500)
+    assert all(h["weight"] is not None for h in p["holdings"])
+
+
+def test_notes_pluralize_single_period():
+    entries = [_buy(date(2026, 10, 5), "AAPL", 10, 100.0), _buy(date(2026, 10, 5), "MSFT", 1, 100.0)]
+    p = build_profile(entries, FakeMarket(), TAGS, TARGETS, today=TODAY)
+    assert "Only 1 monthly return so far; some metrics need more history" in p["notes"]

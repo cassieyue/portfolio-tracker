@@ -15,7 +15,10 @@ from app.engine.attribution import (
 )
 from app.engine.factors import carhart
 from app.engine.jsonsafe import clean
-from app.engine.ledger import current_holdings, current_weights, daily_state, period_returns
+from app.engine.ledger import (
+    current_holdings, current_weights, daily_state, period_returns, price_age,
+)
+from app.engine.market import FFILL_LIMIT
 from app.engine.risk import avg_correlation, correlation, diversification_read, risk_contribution
 from app.models import Entry
 
@@ -37,6 +40,10 @@ def _iso(idx) -> list[str]:
     return [d.date().isoformat() for d in idx]
 
 
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
 def last_complete_period(today: date, freq: str) -> pd.Timestamp:
     """Label of the last completed period ending on or before today."""
     t = pd.Timestamp(today)
@@ -51,6 +58,11 @@ def _compound(r: pd.Series) -> float:
     if r.empty or r.isna().any():
         return float("nan")
     return float((1 + r).prod() - 1)
+
+
+def _compound_available(r: pd.Series) -> float:
+    """Compounded return over the periods that have data (late listings); NaN if none."""
+    return _compound(r.dropna())
 
 
 def _aligned(state, market, freq, fetch_start, start, today) -> pd.DataFrame:
@@ -111,7 +123,7 @@ def _risk(w: pd.Series, market, end: pd.Timestamp, notes: list[str]) -> tuple[li
     rr = market.returns(tickers, (rs - pd.Timedelta(days=7)).date(), end.date(), "M")
     rr = rr[(rr.index > rs) & (rr.index <= end)][tickers].dropna()
     if len(rr) < RISK_MONTHS:
-        notes.append(f"Risk uses {len(rr)} months of history")
+        notes.append(f"Risk uses {_plural(len(rr), 'month')} of history")
     if len(rr) < 2:
         return [], {"tickers": tickers, "matrix": [], "avg": None, "read": None}
     rc = risk_contribution(w, rr.cov())
@@ -132,7 +144,7 @@ def _brinson(targets, asset_class, w, tags, comp, df, agg_total) -> list | dict:
     if sum(asset_class.values()) == 0:
         return {"error": NO_HOLDINGS}
     rf_total = _compound(df["rf"]) if len(df) else 0.0
-    rp = {"Cash": rf_total}
+    rp = {"Cash": 0.0}   # ledger cash earns nothing; only the benchmark cash leg earns RF
     for b in ("Equity", "Bonds"):
         members = [t for t in w.index if bucket_of(t, tags) == b and np.isfinite(comp[t])]
         ww = w[members]
@@ -186,10 +198,12 @@ def build_profile(entries: list[Entry], market, tags: dict, targets: dict,
     df_m = df if freq == "M" else _aligned(state, market, "M", fetch_start, start, today)
     n = len(df)
     if n < 12:
-        notes.append(f"Only {n} {UNIT[freq]} returns so far; some metrics need more history")
+        notes.append(f"Only {_plural(n, UNIT[freq] + ' return')} so far; "
+                     "some metrics need more history")
     stand_ins = df.index[df["stand_in"].astype(bool)]
     if len(stand_ins):
-        notes.append(f"{len(stand_ins)} periods use RF/market stand-ins "
+        uses = "uses" if len(stand_ins) == 1 else "use"
+        notes.append(f"{_plural(len(stand_ins), 'period')} {uses} RF/market stand-ins "
                      "(Fama-French data not yet published)")
 
     cum = lambda s: ((1 + s).cumprod() - 1).tolist()  # noqa: E731
@@ -199,7 +213,15 @@ def build_profile(entries: list[Entry], market, tags: dict, targets: dict,
     w = current_weights(holdings) if len(held) else pd.Series(dtype=float)
     tr = (market.returns(list(w.index), fetch_start, today, freq).reindex(df.index)
           if len(w) else pd.DataFrame(index=df.index))
-    comp = pd.Series({t: _compound(tr[t]) for t in w.index}, dtype=float)
+    comp = pd.Series({t: _compound_available(tr[t]) for t in w.index}, dtype=float)
+    for t in w.index:
+        if len(df) and tr[t].iloc[0:1].isna().any() and tr[t].notna().any():
+            since = close[t].first_valid_index().date().isoformat()
+            notes.append(f"{t} has price history only since {since}")
+    # market prices are forward-filled FFILL_LIMIT days, so a trailing gap means the
+    # last real close is FFILL_LIMIT days before the first missing day
+    for t, n in price_age(close, w.index).items():
+        notes.append(f"{t}: last price is {n + FFILL_LIMIT} business days old")
     contrib, contrib_total = contribution(w, comp)
 
     asset_class = {"Equity": 0.0, "Bonds": 0.0, "Cash": 0.0}
