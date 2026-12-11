@@ -80,7 +80,7 @@ def run_solver(returns: pd.DataFrame, factors: pd.DataFrame, spy: pd.Series,
     n_assets = len(tickers)
     if n_assets < 2:
         return {"error": "Need at least 2 holdings to optimize"}
-    cap = max(0.25, 1.5 / n_assets) if cap is None else cap
+    cap = round(max(0.25, 1.5 / n_assets), 2) if cap is None else cap
     try:
         optimize.check_cap(n_assets, cap)
     except ValueError as e:

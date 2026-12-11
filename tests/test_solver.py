@@ -67,15 +67,23 @@ def test_universe_is_current_holdings(payload):
 
 
 def test_bd_weights_within_default_cap(payload):
-    cap = max(0.25, 1.5 / 4)
-    assert payload["cap"] == pytest.approx(cap)
+    cap = payload["cap"]
     cols = {c["name"]: c for c in payload["weights"]["columns"]}
-    # cleaned weights are rounded to 2 dp, so a weight at the cap may round up by < 0.005
-    assert max(cols["BD"]["values"]) <= cap + 0.005
-    assert max(payload["today"]["BD"].values()) <= cap + 0.005
+    assert max(cols["BD"]["values"]) <= cap + 1e-9
+    assert max(payload["today"]["BD"].values()) <= cap + 1e-9
     assert cols["NOBD"]["fit"].endswith("(in-sample fit)")
     assert cols["ROLL_BD"]["fit"] == "rolling, applied next month"
     assert cols["YOURS"]["fit"] == "fixed"
+
+
+def test_default_cap_rounded_to_2dp(payload):
+    assert len(CURRENT) == 4
+    assert payload["cap"] == 0.38  # round(max(0.25, 1.5 / 4), 2)
+    cols = {c["name"]: c for c in payload["weights"]["columns"]}
+    for name in ("BD", "GMVP"):
+        assert all(v <= 0.38 + 1e-9 for v in cols[name]["values"])
+    for name in ("BD", "GMVP"):
+        assert all(v <= 0.38 + 1e-9 for v in payload["today"][name].values())
 
 
 def test_yours_performance_matches_metrics(payload):
