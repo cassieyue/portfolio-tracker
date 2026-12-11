@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+pandas>=3
+numpy
+scipy
+statsmodels
+yfinance
+pandas_datareader
+python-multipart
+pytest
+httpx
