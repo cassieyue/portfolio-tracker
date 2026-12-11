@@ -36,7 +36,17 @@ def benchmark_weights(targets: dict[str, float]) -> dict[str, float]:
 
 
 def brinson(wp: dict, rp: dict, wb: dict, rb: dict) -> pd.DataFrame:
-    rows = {b: {"wp": wp.get(b, 0.0), "wb": wb.get(b, 0.0),
+    """Brinson attribution over Equity/Bonds/Cash plus a TOTAL row.
+
+    Missing buckets are treated as weight 0 / return 0. Weights wp and wb are
+    normalized to sum to 1 (so the identity allocation+selection+interaction
+    = Rp - Rb holds); ValueError if either sums to 0.
+    """
+    sp = sum(wp.get(b, 0.0) for b in BUCKETS)
+    sb = sum(wb.get(b, 0.0) for b in BUCKETS)
+    if sp == 0 or sb == 0:
+        raise ValueError("Brinson weights must not sum to zero")
+    rows = {b: {"wp": wp.get(b, 0.0) / sp, "wb": wb.get(b, 0.0) / sb,
                 "rp": rp.get(b, 0.0), "rb": rb.get(b, 0.0)} for b in BUCKETS}
     df = pd.DataFrame.from_dict(rows, orient="index").astype(float)
     rb_total = float((df["wb"] * df["rb"]).sum())

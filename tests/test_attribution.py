@@ -79,3 +79,16 @@ def test_look_through_exclusions_and_no_data():
     assert s["ETF/Fund (no look-through)"] == pytest.approx(1 / 3)
     assert s.sum() == pytest.approx(1.0)
     assert "Financials" not in s.index
+
+
+def test_brinson_normalizes_non_unit_weights():
+    wp = {"Equity": 0.701, "Bonds": 0.2, "Cash": 0.1}  # sums to 1.001
+    wb = {"Equity": 0.6, "Bonds": 0.3, "Cash": 0.099}  # sums to 0.999
+    rp = {"Equity": 0.08, "Bonds": 0.02, "Cash": 0.01}
+    rb = {"Equity": 0.07, "Bonds": 0.03, "Cash": 0.01}
+    df = brinson(wp, rp, wb, rb)
+    t = df.loc["TOTAL"]
+    assert t["wp"] == pytest.approx(1.0) and t["wb"] == pytest.approx(1.0)
+    assert t["allocation"] + t["selection"] + t["interaction"] == pytest.approx(t["rp"] - t["rb"])
+    with pytest.raises(ValueError):
+        brinson({}, rp, wb, rb)
