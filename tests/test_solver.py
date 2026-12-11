@@ -136,9 +136,17 @@ def test_five_years_omits_rolling():
     returns, factors, spy = _inputs(years=5)
     out = run_solver(returns, factors, spy, CURRENT, SECTORS)
     assert out["window"] == 30
-    assert "Rolling strategies need at least 36 months in the training half" in out["notes"]
+    assert ("Rolling strategies omitted: the training half has only 30 months "
+            "(need at least 36)") in out["notes"]
     assert not any(r["strategy"].startswith("ROLL") for r in out["performance"])
     assert "ROLL_NOBD" not in [c["name"] for c in out["weights"]["columns"]]
+
+
+def test_short_window_omits_rolling_with_window_reason():
+    returns, factors, spy = _inputs()
+    out = run_solver(returns, factors, spy, CURRENT, SECTORS, window=24)
+    assert ("Rolling strategies omitted: the rolling window is 24 months "
+            "(need at least 36)") in out["notes"]
 
 
 def test_rolling_nan_windows_fall_back_to_equal_weight(monkeypatch):

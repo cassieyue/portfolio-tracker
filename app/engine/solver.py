@@ -16,7 +16,6 @@ MIN_MONTHS = 24
 MIN_ROLL = 36
 DISCLAIMER = ("Historical optimization for learning purposes — not investment advice. "
               "Past optimal weights are not predictions.")
-NOTE_NO_ROLL = "Rolling strategies need at least 36 months in the training half"
 NOTE_ROLL_EW = "Some rolling months fell back to equal weight"
 NOTE_TWO_FUND = "Stock/bond split unavailable: optimizer did not converge"
 COLUMN_ORDER = ["YOURS", "NOBD", "BD", "GMVP", "ROLL_NOBD", "ROLL_BD", "EW"]
@@ -116,7 +115,9 @@ def run_solver(returns: pd.DataFrame, factors: pd.DataFrame, spy: pd.Series,
     targets = {k: pd.DataFrame([w.values] * len(test), index=test.index, columns=tickers)
                for k, w in fixed.items()}
     if w_eff < MIN_ROLL:
-        notes.append(NOTE_NO_ROLL)
+        why = (f"the rolling window is {window} months" if window < MIN_ROLL
+               else f"the training half has only {len(train)} months")
+        notes.append(f"Rolling strategies omitted: {why} (need at least {MIN_ROLL})")
     else:
         targets.update(_rolling(common, tickers, rf, w_eff, cap, test.index, ew, notes))
     names = [c for c in COLUMN_ORDER if c in targets]

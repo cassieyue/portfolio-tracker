@@ -28,7 +28,7 @@ def _parse_date(s: str) -> datetime.date:
             return datetime.datetime.strptime(s, fmt).date()
         except ValueError:
             pass
-    raise ValueError(f"Invalid date '{s}' (use YYYY-MM-DD or MM/DD/YYYY)")
+    raise ValueError(f"Invalid date '{s}' (use YYYY-MM-DD, MM/DD/YYYY, M/D/YYYY or M/D/YY)")
 
 
 def _parse_number(raw: str | None, name: str) -> float | None:

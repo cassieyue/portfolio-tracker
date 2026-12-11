@@ -265,6 +265,11 @@ def test_example_csv_imports_cleanly(client):
     assert held == {"AAPL", "MSFT", "VOO", "AGG"}
 
 
+# Verbatim from the spec (Global Constraints).
+SPEC_DISCLAIMER = ("Historical optimization for learning purposes — not investment advice. "
+                   "Past optimal weights are not predictions.")
+
+
 # Every key static/js/portfolio.js reads from GET /api/profile.
 PROFILE_KEYS = {"holdings", "value_series", "cumulative", "metrics", "benchmark",
                 "contribution", "concentration", "asset_class", "risk_contribution",
@@ -288,6 +293,36 @@ def test_profile_for_example_csv_has_every_key_the_page_reads(client, freq):
     assert all(set(m) == {"value", "reason"} for m in body["metrics"].values())
     assert all({"ticker", "weight"} <= set(h) for h in body["holdings"])
     assert all(set(a) == {"bucket", "target", "actual"} for a in body["allocation"])
+    # nested keys portfolio.js reads
+    assert body["contribution"]["records"]
+    assert all({"ticker", "weight", "return", "contribution"} <= set(r)
+               for r in body["contribution"]["records"])
+    assert body["risk_contribution"]
+    assert all({"ticker", "weight", "contribution"} <= set(r) for r in body["risk_contribution"])
+    assert body["value_series"]
+    assert all(set(v) == {"date", "value"} for v in body["value_series"])
+    assert set(body["concentration"]) == {"hhi", "effective_n", "largest_ticker",
+                                          "largest_weight", "top5", "top10"}
+    if "error" not in body["carhart"]:
+        assert {"alpha", "alpha_p", "MKTRF", "MKTRF_p", "SMB", "SMB_p", "HML", "HML_p",
+                "UMD", "UMD_p", "adj_r2", "n"} <= set(body["carhart"])
+    if isinstance(body["brinson"], list):
+        assert all({"bucket", "wp", "wb", "rp", "rb", "allocation", "selection",
+                    "interaction", "total"} <= set(r) for r in body["brinson"])
+
+
+def test_profile_nested_keys_with_targets_and_carhart(tmp_path):
+    client, _ = make_client(tmp_path)
+    client.post("/api/entries", json=deposit(50000.0, d="2020-01-02"))
+    for t in ("AAPL", "MSFT"):
+        client.post("/api/entries", json=entry(ticker=t, d="2020-01-06"))
+    client.put("/api/targets", json={"Large Cap": 0.9, "Cash": 0.1})
+    body = client.get("/api/profile").json()
+    assert {"alpha", "alpha_p", "MKTRF", "MKTRF_p", "SMB", "SMB_p", "HML", "HML_p",
+            "UMD", "UMD_p", "adj_r2", "n"} <= set(body["carhart"])
+    assert [r["bucket"] for r in body["brinson"]] == ["Equity", "Bonds", "Cash", "TOTAL"]
+    assert all({"bucket", "wp", "wb", "rp", "rb", "allocation", "selection",
+                "interaction", "total"} <= set(r) for r in body["brinson"])
 
 
 def test_solver_payload_has_every_key_the_solver_page_reads(tmp_path):
@@ -318,11 +353,20 @@ def test_solver_payload_has_every_key_the_solver_page_reads(tmp_path):
     fit = body["carhart"]["YOURS"]
     assert {"alpha", "alpha_p", "MKTRF", "MKTRF_p", "SMB", "SMB_p", "HML", "HML_p", "UMD",
             "UMD_p", "adj_r2", "n"} == set(fit)
+    assert body["disclaimer"] == SPEC_DISCLAIMER
     tf = body["two_fund"]
     assert {"max_sharpe_bond_w", "max_sharpe_reason", "min_var_bond_w", "stock_weights",
             "bond_weights", "stock_ann_ret", "stock_ann_vol", "bond_ann_ret", "bond_ann_vol", "rf"} == set(tf)
     assert set(body["sector_weights"]) == set(names)
     assert set(body["turnover"]) == set(names)
+
+
+def test_disclaimer_matches_spec_exactly(client):
+    from app.engine.solver import DISCLAIMER
+    assert DISCLAIMER == SPEC_DISCLAIMER
+    js = client.get("/js/solver.js").text
+    first, second = SPEC_DISCLAIMER.split(". ", 1)
+    assert f'"{first}. "\n  + "{second}"' in js   # the error-card copy in solver.js
 
 
 def test_solver_page_script_is_served(client):

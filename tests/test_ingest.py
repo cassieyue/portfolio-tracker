@@ -41,6 +41,13 @@ def test_date_formats(raw, exp):
     assert e.date == exp
 
 
+def test_invalid_date_message_lists_all_formats():
+    with pytest.raises(ValueError) as ex:
+        normalize_row({"date": "15.01.2024", "side": "deposit", "amount": "5"})
+    assert str(ex.value) == ("Invalid date '15.01.2024' "
+                             "(use YYYY-MM-DD, MM/DD/YYYY, M/D/YYYY or M/D/YY)")
+
+
 @pytest.mark.parametrize("raw,kind", [("b", "BUY"), ("S", "SELL"), ("sold", "SELL"),
                                       ("Withdrawal", "WITHDRAW"), ("withdraw", "WITHDRAW")])
 def test_side_map(raw, kind):
