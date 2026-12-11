@@ -18,7 +18,7 @@ from app.engine.jsonsafe import clean
 from app.engine.ledger import (
     current_holdings, current_weights, daily_state, period_returns, price_age,
 )
-from app.engine.market import FFILL_LIMIT
+from app.engine.market import FFILL_LIMIT, MarketDataError
 from app.engine.risk import avg_correlation, correlation, diversification_read, risk_contribution
 from app.models import Entry
 
@@ -42,6 +42,14 @@ def _iso(idx) -> list[str]:
 
 def _plural(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def safe_meta(market, ticker: str) -> dict:
+    """Ticker metadata, or {} when it is unavailable (sector then shows as Unknown)."""
+    try:
+        return market.meta(ticker)
+    except MarketDataError:
+        return {}
 
 
 def last_complete_period(today: date, freq: str) -> pd.Timestamp:
@@ -231,7 +239,7 @@ def build_profile(entries: list[Entry], market, tags: dict, targets: dict,
     risk_end = df_m.index[-1] if len(df_m) else last_complete_period(today, "M")
     risk_records, corr = _risk(w, market, risk_end, notes)
 
-    metas = {t: market.meta(t) for t in w.index}
+    metas = {t: safe_meta(market, t) for t in w.index}
     sectors = pd.Series({t: m.get("sector") or "Unknown" for t, m in metas.items()}, dtype=object)
     sector_w = w.groupby(sectors).sum().sort_values(ascending=False) if len(w) else w
     fund_sectors = {t: market.fund_sectors(t) for t, m in metas.items()

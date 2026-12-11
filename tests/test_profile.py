@@ -214,3 +214,16 @@ def test_notes_pluralize_single_period():
     entries = [_buy(date(2026, 10, 5), "AAPL", 10, 100.0), _buy(date(2026, 10, 5), "MSFT", 1, 100.0)]
     p = build_profile(entries, FakeMarket(), TAGS, TARGETS, today=TODAY)
     assert "Only 1 monthly return so far; some metrics need more history" in p["notes"]
+
+
+def test_incomplete_meta_for_one_ticker_does_not_break_profile():
+    from app.engine.market import MarketDataError
+
+    class NoMeta(FakeMarket):
+        def meta(self, ticker):
+            if ticker == "MSFT":
+                raise MarketDataError("Incomplete metadata for MSFT")
+            return super().meta(ticker)
+
+    p = build_profile(_log(), NoMeta(), TAGS, TARGETS, today=TODAY)
+    assert p["sectors"].get("Unknown", 0) > 0

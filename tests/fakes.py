@@ -50,8 +50,17 @@ class FakeMarket:
     def fx_to_usd(self, tickers: list[str], start: date, end: date) -> pd.DataFrame:
         self._check()
         idx = pd.bdate_range(start, end)
-        return pd.DataFrame({t: pd.Series(FX.get(self.meta(t)["currency"], 1.0), index=idx)
+        return pd.DataFrame({t: pd.Series(FX.get(self._currency(t), 1.0), index=idx)
                              for t in tickers}, index=idx)
+
+    def _currency(self, ticker: str) -> str:
+        """As MarketData: no metadata -> USD for a plain symbol, error for a suffixed one."""
+        try:
+            return self.meta(ticker)["currency"]
+        except MarketDataError:
+            if "." in ticker or self.fail:
+                raise
+            return "USD"
 
     def daily_close_usd(self, tickers: list[str], start: date, end: date) -> pd.DataFrame:
         return self.daily_close_local(tickers, start, end) * self.fx_to_usd(tickers, start, end)

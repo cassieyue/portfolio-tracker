@@ -68,14 +68,14 @@ def test_monthly_returns_from_known_daily(tmp_path, install):
 def test_hk_ticker_multiplied_by_fx(tmp_path, install):
     s = bday_series({"2024-01": 100.0})
     install({"AAA.HK": s, "HKDUSD=X": s * 0 + 0.128},
-            {"AAA.HK": {"currency": "HKD"}})
+            {"AAA.HK": {"quoteType": "EQUITY", "currency": "HKD"}})
     usd = MarketData(tmp_path).daily_close_usd(["AAA.HK"], date(2024, 1, 2), date(2024, 1, 5))
     assert usd["AAA.HK"].tolist() == pytest.approx([12.8] * 4)
 
 
 def test_pence_uses_gbpusd_divided_by_100(tmp_path, install):
     s = bday_series({"2024-01": 1000.0})
-    install({"BBB.L": s, "GBPUSD=X": s * 0 + 1.25}, {"BBB.L": {"currency": "GBp"}})
+    install({"BBB.L": s, "GBPUSD=X": s * 0 + 1.25}, {"BBB.L": {"quoteType": "EQUITY", "currency": "GBp"}})
     usd = MarketData(tmp_path).daily_close_usd(["BBB.L"], date(2024, 1, 2), date(2024, 1, 3))
     assert usd["BBB.L"].tolist() == pytest.approx([12.5, 12.5])
 
@@ -119,7 +119,8 @@ def test_factors_weekly(tmp_path, install, monkeypatch):
 def test_gics_mapping(tmp_path, install):
     install({}, {"X": {"quoteType": "EQUITY", "sector": "Consumer Cyclical", "longName": "X Inc",
                        "marketCap": 5e9, "currency": "USD", "country": "United States"},
-                 "F": {"quoteType": "ETF", "sector": "Technology", "totalAssets": 1e9}})
+                 "F": {"quoteType": "ETF", "sector": "Technology", "totalAssets": 1e9,
+                       "currency": "USD"}})
     md = MarketData(tmp_path)
     m = md.meta("X")
     assert m["sector"] == "Consumer Discretionary"
@@ -183,3 +184,40 @@ def test_factors_weekly_many_weeks_per_month(tmp_path, install, monkeypatch):
     assert f.loc["2024-02-16", "RF"] == pytest.approx(1.004 ** (12 / 52) - 1)
     assert f.loc["2024-05-10", "RF"] == pytest.approx((1 + 0.05 / 12) ** (12 / 52) - 1)
     assert f.loc["2024-05-10", "stand_in"] and not f.loc["2024-02-16", "stand_in"]
+
+
+@pytest.mark.parametrize("info", [{}, {"currency": "GBp"}, {"quoteType": "EQUITY"}])
+def test_degenerate_meta_raises_and_is_not_cached(tmp_path, install, info):
+    install({}, {"ZZZ.L": info})
+    md = MarketData(tmp_path)
+    with pytest.raises(MarketDataError, match="Incomplete metadata for ZZZ.L"):
+        md.meta("ZZZ.L")
+    meta_file = tmp_path / "meta.json"
+    assert not meta_file.exists() or "ZZZ.L" not in meta_file.read_text()
+
+
+def test_degenerate_meta_never_defaults_suffixed_ticker_to_usd(tmp_path, install):
+    s = bday_series({"2024-01": 100.0})
+    install({"ZZZ.L": s, "AAA": s}, {"ZZZ.L": {}, "AAA": {}})
+    md = MarketData(tmp_path)
+    with pytest.raises(MarketDataError):
+        md.fx_to_usd(["ZZZ.L"], date(2024, 1, 2), date(2024, 1, 5))
+    # a plain US-style symbol still prices in USD
+    assert md.fx_to_usd(["AAA"], date(2024, 1, 2), date(2024, 1, 5))["AAA"].tolist() == [1.0] * 4
+
+
+def test_degenerate_meta_gives_unsaved_fallback_tag(tmp_path, install):
+    from app.store import Store
+    from app.tags import FALLBACK, ensure_tags
+    install({}, {"ZZZ.L": {}})
+    store = Store(tmp_path / "t.db")
+    assert ensure_tags(store, MarketData(tmp_path / "cache"), ["ZZZ.L"]) == {"ZZZ.L": FALLBACK}
+    assert store.tags() == {}
+
+
+def test_ticker_exists_network_failure_raises(tmp_path, monkeypatch):
+    def boom(*a, **k):
+        raise ConnectionError("offline")
+    monkeypatch.setattr(yf, "download", boom)
+    with pytest.raises(MarketDataError, match="Market data unavailable"):
+        MarketData(tmp_path).ticker_exists("AAA")

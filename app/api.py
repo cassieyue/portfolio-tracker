@@ -10,6 +10,7 @@ from typing import Callable, Literal
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
 from app import ingest
@@ -24,6 +25,8 @@ from app.tags import ASSET_TYPES, CAP_BUCKETS, ensure_tags
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 NO_TRADES = "Add trades to use the solver"
+NO_HOLDINGS = "No current holdings to optimize — the solver uses the stocks you hold today"
+ALLOWED_HOSTS = ["127.0.0.1", "localhost", "testserver"]  # DNS-rebinding guard
 
 
 class EntryIn(BaseModel):
@@ -65,6 +68,7 @@ def _traded(entries: list[Entry]) -> set[str]:
 
 def create_app(store: Store, market, today_fn: Callable[[], date] = date.today) -> FastAPI:
     app = FastAPI(title="Portfolio Tracker")
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
     api = APIRouter(prefix="/api")
 
     @app.exception_handler(MarketDataError)
@@ -212,14 +216,14 @@ def create_app(store: Store, market, today_fn: Callable[[], date] = date.today) 
         h = profile.market_inputs(entries, market, today)["holdings"]
         tickers = [t for t in h.index if t != "CASH"]
         if not tickers:
-            return {"error": NO_TRADES}
+            return {"error": NO_HOLDINGS}
         current = current_weights(h)
         start = today - timedelta(days=years * 365)
         last = profile.last_complete_period(today, "M")
         returns = market.returns(tickers, start, today, "M")
         factors = market.factors(start, today, "M")
         spy = market.returns(["SPY"], start, today, "M")["SPY"]
-        sectors = {t: market.meta(t).get("sector") for t in tickers}
+        sectors = {t: profile.safe_meta(market, t).get("sector") for t in tickers}
         bonds = [t for t in tickers if tags.get(t, {}).get("asset_type") == "Bond"]
         return clean(run_solver(returns[returns.index <= last][tickers],
                                 factors[factors.index <= last], spy[spy.index <= last],

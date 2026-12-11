@@ -329,3 +329,30 @@ def test_solver_page_script_is_served(client):
     r = client.get("/js/solver.js")
     assert r.status_code == 200 and "export async function render" in r.text
     assert "./solver.js" in client.get("/js/main.js").text
+
+
+def test_solver_with_only_cash_left(client):
+    client.post("/api/entries", json=deposit(5000.0))
+    client.post("/api/entries", json=entry(d="2024-01-15"))
+    client.post("/api/entries", json=entry(kind="SELL", d="2024-02-15"))
+    assert client.get("/api/solver").json() == {
+        "error": "No current holdings to optimize — the solver uses the stocks you hold today"}
+
+
+def test_bad_host_header_rejected(client):
+    assert client.get("/api/entries", headers={"Host": "evil.example"}).status_code == 400
+    assert client.get("/api/entries", headers={"Host": "127.0.0.1:8000"}).status_code == 200
+    assert client.get("/api/entries", headers={"Host": "localhost:8000"}).status_code == 200
+
+
+def test_ticker_check_network_failure_is_503(tmp_path):
+    from app.engine.market import MarketDataError
+
+    class Offline(FakeMarket):
+        def ticker_exists(self, ticker):
+            raise MarketDataError("Market data unavailable: offline")
+
+    client, _ = make_client(tmp_path, Offline())
+    r = client.post("/api/entries", json=entry())
+    assert r.status_code == 503
+    assert r.json()["detail"].startswith("Market data unavailable")

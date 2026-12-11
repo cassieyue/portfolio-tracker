@@ -49,6 +49,10 @@ class MarketDataError(Exception):
     pass
 
 
+class MarketUnavailable(MarketDataError):
+    """The data source could not be reached (as opposed to returning no data)."""
+
+
 # ---- pure helpers (shared with tests/fakes.py) ---------------------------
 
 def align_daily(s: pd.Series, start: date, end: date) -> pd.Series:
@@ -113,21 +117,26 @@ class MarketData:
             s = self._read_series(path)
             if not s.empty:
                 return s
-        err = ""
+        err, failed = "", False
         try:
-            raw = yf.download(symbol, start=PRICE_START, auto_adjust=True, progress=False)["Close"]
+            frame = yf.download(symbol, start=PRICE_START, auto_adjust=True, progress=False)
+        except Exception as e:  # source unreachable
+            frame, err, failed = pd.DataFrame(), f": {e}", True
+        try:
+            raw = frame["Close"]
             s = raw.iloc[:, 0] if isinstance(raw, pd.DataFrame) else raw
             s = s.dropna()
             if s.index.tz is not None:
                 s.index = s.index.tz_localize(None)
-        except Exception as e:  # network or parse failure
-            s, err = pd.Series(dtype=float), f": {e}"
+        except Exception as e:  # no data / unexpected shape (unknown ticker)
+            s, err = pd.Series(dtype=float), err or f": {e}"
         if s.empty:
             if path.exists():  # stale cache beats nothing
                 cached = self._read_series(path)
                 if not cached.empty:
                     return cached
-            raise MarketDataError(f"No price data for {symbol}{err}")
+            raise (MarketUnavailable if failed else MarketDataError)(
+                f"No price data for {symbol}{err}")
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         s.rename("Close").to_csv(path)
         return s
@@ -149,13 +158,23 @@ class MarketData:
         idx = pd.bdate_range(start, end)
         cols = {}
         for t in tickers:
-            ccy = self.meta(t)["currency"]
+            ccy = self._currency(t)
             if ccy == "USD":
                 cols[t] = pd.Series(1.0, index=idx)
             else:
                 fx = self._fx_series(ccy)
                 cols[t] = fx.reindex(fx.index.union(idx)).ffill().reindex(idx)
         return pd.DataFrame(cols, index=idx)
+
+    def _currency(self, ticker: str) -> str:
+        """Quote currency from metadata. Without usable metadata a plain symbol is assumed
+        USD; a suffixed one (.L, .HK, ...) is never silently treated as USD."""
+        try:
+            return self.meta(ticker)["currency"]
+        except MarketDataError:
+            if "." in ticker:
+                raise
+            return "USD"
 
     def daily_close_usd(self, tickers: list[str], start: date, end: date) -> pd.DataFrame:
         return self.daily_close_local(tickers, start, end) * self.fx_to_usd(tickers, start, end)
@@ -247,7 +266,12 @@ class MarketData:
             if entry:
                 return {k: v for k, v in entry.items() if k != "_fetched"}
             raise MarketDataError(f"No metadata for {ticker}: {e}") from e
-        qt = info.get("quoteType") or ""
+        if not info.get("quoteType") or not info.get("currency"):
+            # degenerate reply (rate limit, unknown symbol): never cache it as fresh
+            if entry:
+                return {k: v for k, v in entry.items() if k != "_fetched"}
+            raise MarketDataError(f"Incomplete metadata for {ticker} (no quote type or currency)")
+        qt = info["quoteType"]
         sector = info.get("sector") or ""
         sector = "ETF/Fund" if qt in FUND_TYPES else GICS_MAP.get(sector, sector)
         out = {
@@ -256,7 +280,7 @@ class MarketData:
             "category": info.get("category") or "",
             "sector": sector,
             "market_cap": info.get("marketCap") or info.get("totalAssets") or None,
-            "currency": info.get("currency") or "USD",
+            "currency": info["currency"],
             "country": info.get("country") or "",
         }
         self.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -277,9 +301,12 @@ class MarketData:
             return {}
 
     def ticker_exists(self, ticker: str) -> bool:
+        """False for an unknown ticker; MarketDataError if the source cannot be reached."""
         try:
             return not self._close(ticker).empty
-        except Exception:
+        except MarketUnavailable as e:
+            raise MarketDataError(f"Market data unavailable: {e}") from e
+        except MarketDataError:
             return False
 
     def refresh(self) -> None:
