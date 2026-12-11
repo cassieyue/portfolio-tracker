@@ -146,6 +146,34 @@ Prices and French factors cached to `data/cache/` (parquet or CSV) with a daily 
 
 7. **Backfill (Cassia's answer: she'll enter past trades).** The Trades page gets a CSV upload: columns `date,ticker,side,shares,price[,note]`. Upload flow: parse → validate every row (same rules as the form, SELLs checked in date order) → preview table with per-row errors → "Import N trades" commits all-or-nothing. A downloadable template CSV is provided. Duplicate detection: a row identical to an existing trade (same date, ticker, side, shares, price) is flagged in the preview and skipped unless she ticks "import anyway".
 
+## Additions from the FINA4219 workbook
+
+Cassia supplied `FINA4219_Portfolio_Tracker_Final.xlsx` (a class simulation, **not** the portfolio she'll track) as a feature source, for "a more complete view". Its formulas are the reference for these features; the workbook itself is not imported and not committed.
+
+### Trades page
+- Trade fields add **reason** and **thesis/impact** (both optional text), alongside `note`. CSV import accepts them as optional columns `reason,thesis`.
+- **Cash**: new entry types `DEPOSIT` and `WITHDRAW` (amount only, no ticker). BUY reduces cash by shares×price, SELL adds it. Portfolio value = holdings + cash. External flows for time-weighted return are deposits/withdrawals only. *If she never logs a deposit* (my call, keeps backfill easy): cash going negative is treated as an implied deposit of the shortfall, so a buys-only log still works exactly like the original design.
+- **Holding tags** (per ticker, editable on the holdings table): `asset_type` ∈ {Stock, ETF, Bond, Cash, Other} — defaulted from yfinance `quoteType`/fund category, bond funds detected by category; `cap_bucket` ∈ {Large Cap, Mid Cap, Small Cap, International, Emerging Markets, Bond} — defaulted from market cap (≥ $10B Large, $2–10B Mid, < $2B Small) or non-US listing, editable.
+- **Target allocation table**: she enters target % per cap bucket (+ Cash); page shows target vs actual, like the workbook's "Market Cap Breakdown".
+- **Non-USD tickers** (e.g. `.HK`, `.L`): prices converted to USD with yfinance FX pairs (`HKDUSD=X` etc.) at the same dates; trade price entered in local currency, flagged in the form.
+
+### My Portfolio page (added to the existing profile)
+- **Frequency toggle**: monthly (default, matches class) or weekly (`resample('W-FRI')`, annualize ×52) — for a short history weekly gives usable statistics. Empty-state thresholds count periods at the chosen frequency.
+- **Benchmark comparison vs SPY**: portfolio return, SPY return, excess return over a chosen period (default: since first trade). SPY is the benchmark for this and the next three items; factor regressions keep Fama-French MKT.
+- **Return contribution by position**: weight × period return, summing to the portfolio return (static-weight approximation, labeled as such).
+- **Risk-adjusted ratios**: Sharpe, beta vs SPY (`cov/var`), **Treynor** (`(R̄p − rf)/β`), **tracking error** (`std(Rp − Rspy)·√k`), **information ratio** (`(R̄p − R̄spy)/TE`), using annualized arithmetic means as in the workbook.
+- **Concentration**: HHI = Σw², effective N = 1/HHI, largest position, top-5 and top-10 weight; asset-class split (equity / bonds / cash).
+- **Risk contribution by position**: `w_i (Σw)_i / wᵀΣw`, ranked, sums to 100%. Σ from the trailing 5 years of monthly returns of current holdings (shorter if history is shorter, noted).
+- **Correlation heatmap** of current holdings, plus average pairwise correlation and a diversification read: < 0.2 "Strong", 0.2–0.5 "Moderate", > 0.5 "Weak".
+- **Brinson attribution** (equity / bonds / cash): portfolio weights and returns per bucket vs a benchmark whose weights are her **target allocation** (Large/Mid/Small/Intl/EM summed as equity) and returns SPY (equity), AGG (bonds), RF (cash). Allocation = (wp−wb)(Rb_i − Rb), selection = wb(Rp_i − Rb_i), interaction = (wp−wb)(Rp_i − Rb_i). Over the chosen period. Hidden with a message if no target allocation is set.
+- **ETF look-through sectors**: ETF sector weights from yfinance `Ticker(t).funds_data.sector_weightings`, combined with stock sectors into one full look-through sector breakdown (bonds excluded). Funds with no data stay "ETF/Fund (no look-through)".
+
+### Weights Solver page (added)
+- **GMVP** (min variance, bounds (0, cap)) as a strategy alongside NOBD/BD/ROLL/EW/MKT/YOURS.
+- **Efficient frontier chart** (long-only, by minimizing variance at target returns from GMVP to max asset mean) with the **CAL** from rf through the NOBD (max-Sharpe) point, plus YOURS, EW and each asset plotted as points.
+- **Per-asset table**: annualized mean, std dev, beta vs SPY, weight under each strategy.
+- **Stock/bond two-fund split** — shown only if she holds bond funds: treat the stock sleeve (max-Sharpe over equities) and bond sleeve (her current bond-fund mix) as two funds; show the max-Sharpe bond weight (Bodie-Kane-Marcus Eq. 6.10, as in the workbook) and min-variance bond weight.
+
 ## Left to the builder
 
 API route shapes, exact page styling (clean, readable, finance-dashboard feel), chart details, error message wording, cache file format, how the launcher is packaged.
