@@ -18,6 +18,7 @@ DISCLAIMER = ("Historical optimization for learning purposes — not investment 
               "Past optimal weights are not predictions.")
 NOTE_NO_ROLL = "Rolling strategies need at least 36 months in the training half"
 NOTE_ROLL_EW = "Some rolling months fell back to equal weight"
+NOTE_TWO_FUND = "Stock/bond split unavailable: optimizer did not converge"
 COLUMN_ORDER = ["YOURS", "NOBD", "BD", "GMVP", "ROLL_NOBD", "ROLL_BD", "EW"]
 
 
@@ -54,14 +55,18 @@ def _point(label, w: pd.Series, mu: pd.Series, cov: pd.DataFrame) -> dict:
     return {"label": label, "ann_ret": float(w @ mu), "ann_vol": float(np.sqrt(w @ cov @ w))}
 
 
-def _two_fund(window, current, bonds, rf_ann) -> dict | None:
+def _two_fund(window, current, bonds, rf_ann, notes) -> dict | None:
     equities = [t for t in current.index if t not in bonds]
     if not bonds or not equities:
         return None
     if len(equities) == 1:
         ws = pd.Series(1.0, index=equities)
     else:
-        ws = optimize.clean(optimize.max_sharpe(window[equities], window["RF"], cap=1.0))
+        try:
+            ws = optimize.clean(optimize.max_sharpe(window[equities], window["RF"], cap=1.0))
+        except optimize.OptimizationError:
+            notes.append(NOTE_TWO_FUND)
+            return None
     wb = current[bonds] / current[bonds].sum()
     s, b = window[equities].dot(ws), window[bonds].dot(wb)
     res = optimize.two_fund(s.mean() * K, M.ann_vol(s, K), b.mean() * K, M.ann_vol(b, K),
@@ -145,6 +150,7 @@ def run_solver(returns: pd.DataFrame, factors: pd.DataFrame, spy: pd.Series,
     points += [_point(t, pd.Series({t: 1.0}), mu, cov) for t in tickers]
 
     bonds = [t for t in tickers if t in set(bond_tickers)]
+    two_fund = _two_fund(recent, current, bonds, rf_ann, notes)
     return clean({
         "weights": {"tickers": tickers,
                     "columns": [{"name": k, "fit": fit[k], "values": avg_w[k].tolist()}
@@ -164,7 +170,7 @@ def run_solver(returns: pd.DataFrame, factors: pd.DataFrame, spy: pd.Series,
         "points": points,
         "cal": [{"ann_vol": 0.0, "ann_ret": rf_ann},
                 {"ann_vol": v_end, "ann_ret": rf_ann + v_end * sr}],
-        "two_fund": _two_fund(recent, current, bonds, rf_ann),
+        "two_fund": two_fund,
         "train_period": _period(train.index),
         "test_period": _period(test.index),
         "cap": cap,

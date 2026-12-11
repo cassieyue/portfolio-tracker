@@ -165,3 +165,20 @@ def test_two_fund_with_bond_ticker():
     assert tf["bond_weights"] == {"AGG": 1.0}
     assert set(tf["stock_weights"]) == {"AAPL", "MSFT", "XOM"}
     json.dumps(out, allow_nan=False)
+
+
+def test_two_fund_optimizer_failure_is_contained(monkeypatch):
+    real = optimize.max_sharpe
+
+    def fake(returns, rf, cap=1.0, allow_short=False):
+        if list(returns.columns) == ["AAPL", "MSFT", "XOM"]:  # equity-subset (stock fund) fit
+            raise optimize.OptimizationError("max-Sharpe optimization did not converge")
+        return real(returns, rf, cap=cap, allow_short=allow_short)
+
+    monkeypatch.setattr(optimize, "max_sharpe", fake)
+    returns, factors, spy = _inputs()
+    out = run_solver(returns, factors, spy, CURRENT, SECTORS, bond_tickers=["AGG"])
+    assert "error" not in out
+    assert out["two_fund"] is None
+    assert "Stock/bond split unavailable: optimizer did not converge" in out["notes"]
+    json.dumps(out, allow_nan=False)
