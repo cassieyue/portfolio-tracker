@@ -1,0 +1,13 @@
+# Personal data — never commit (public repo)
+data/
+*.db
+*.sqlite
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# OS
+.DS_Store
