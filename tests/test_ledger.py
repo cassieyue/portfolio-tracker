@@ -165,3 +165,40 @@ def test_average_cost_partial_sell():
     assert h.loc["AAA", "shares"] == pytest.approx(15)
     assert h.loc["AAA", "avg_cost_usd"] == pytest.approx(150)
     assert h.loc["AAA", "unrealized_gain"] == pytest.approx(h.loc["AAA", "market_value"] - 2250)
+
+
+def test_full_sell_at_price_off_close_leaves_no_units():
+    close = frame("2024-01-02", "2024-02-29", AAA=100.0)
+    entries = [buy(date(2024, 1, 3), "AAA", 10, 100), sell(date(2024, 2, 15), "AAA", 10, 105)]
+    fx = ones_like(close)
+    units = [u for _, u in L.with_units(entries, close)]
+    assert units == [pytest.approx(10), -10.0]
+    assert sum(units) == 0.0
+    st = L.daily_state(entries, close, fx)
+    assert st["value"].iloc[-1] == pytest.approx(1050)
+    assert L.period_returns(st, "M").loc["2024-02-29"] == pytest.approx(0.05)  # sale proceeds
+    h = L.current_holdings(entries, close, fx, {})
+    assert list(h.index) == ["CASH"]
+
+
+def test_full_sell_after_split_closes_position():
+    close = frame("2024-01-02", "2024-01-31", AAA=50.0)
+    splits = {"AAA": pd.Series([2.0], index=pd.DatetimeIndex(["2024-01-16 09:30:00"]))}
+    entries = [buy(date(2024, 1, 3), "AAA", 10, 100), sell(date(2024, 1, 22), "AAA", 20, 50)]
+    units = [u for _, u in L.with_units(entries, close, splits)]
+    assert sum(units) == 0.0
+    st = L.daily_state(entries, close, ones_like(close), splits)
+    assert st["value"].iloc[-1] == pytest.approx(1000)
+    h = L.current_holdings(entries, close, ones_like(close), splits)
+    assert list(h.index) == ["CASH"]
+
+
+def test_partial_sell_of_half_keeps_half_units_and_avg_cost():
+    close = frame("2024-01-02", "2024-01-31", AAA=100.0)
+    entries = [buy(date(2024, 1, 3), "AAA", 10, 100), sell(date(2024, 1, 10), "AAA", 5, 120)]
+    units = [u for _, u in L.with_units(entries, close)]
+    assert sum(units) == pytest.approx(5)
+    h = L.current_holdings(entries, close, ones_like(close), {})
+    assert h.loc["AAA", "shares"] == pytest.approx(5)
+    assert h.loc["AAA", "avg_cost_usd"] == pytest.approx(100)
+    assert h.loc["AAA", "market_value"] == pytest.approx(500)

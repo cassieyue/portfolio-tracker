@@ -44,37 +44,87 @@ def _effective_day(e: Entry, close_local: pd.DataFrame) -> pd.Timestamp:
     return before[-1] if len(before) else idx[0]
 
 
-def with_units(entries: list[Entry], close_local: pd.DataFrame) -> list[tuple[Entry, float]]:
-    """Signed adjusted units per entry: BUY +, SELL -, DEPOSIT/WITHDRAW 0."""
-    out = []
-    for e in entries:
-        if not _is_trade(e):
-            out.append((e, 0.0))
-            continue
+def _split_dates(s: pd.Series | None) -> list[tuple[pd.Timestamp, float]]:
+    """Splits as (calendar date, ratio), oldest first; intraday times and tz dropped."""
+    if s is None or s.empty:
+        return []
+    idx = pd.DatetimeIndex(s.index)
+    if idx.tz is not None:
+        idx = idx.tz_localize(None)
+    return sorted(zip(idx.normalize(), s.astype(float)))
+
+
+def _walk(entries: list[Entry], close_local: pd.DataFrame,
+          splits: dict[str, pd.Series] | None, fx: pd.DataFrame | None = None):
+    """Walk trades in date order (sells before buys on a day). Returns signed units per entry
+    (in input order), final split-adjusted shares and, if fx is given, USD cost basis.
+
+    BUY adds shares x price / adj close. SELL removes units pro rata by shares:
+    units_held x shares_sold / shares_held, shares_held split-adjusted to the sell date
+    (a split dated on an entry's own date is already reflected in that entry's shares).
+    SELL also removes cost basis by the same fraction (average-cost method)."""
+    splits = splits or {}
+    units_out = [0.0] * len(entries)
+    units: dict[str, float] = {}
+    shares: dict[str, float] = {}
+    basis: dict[str, float] = {}
+    pending: dict[str, list] = {}
+    order = sorted((i for i, e in enumerate(entries) if _is_trade(e)),
+                   key=lambda i: (entries[i].date, _DAY_ORDER[entries[i].kind]))
+    for i in order:
+        e = entries[i]
+        t, d = e.ticker, pd.Timestamp(e.date)
         day = _price_day(e, close_local)
-        units = e.shares * e.price / close_local.at[day, e.ticker]
-        out.append((e, units if e.kind == "BUY" else -units))
-    return out
+        if t not in pending:
+            pending[t] = _split_dates(splits.get(t))
+        while pending[t] and pending[t][0][0] <= d:
+            shares[t] = shares.get(t, 0.0) * pending[t].pop(0)[1]
+        held_sh, held_u = shares.get(t, 0.0), units.get(t, 0.0)
+        if e.kind == "BUY":
+            u = e.shares * e.price / close_local.at[day, t]
+            shares[t] = held_sh + e.shares
+            if fx is not None:
+                basis[t] = basis.get(t, 0.0) + e.shares * e.price * fx.at[day, t]
+        else:
+            frac = min(e.shares / held_sh, 1.0) if held_sh > _ZERO else 0.0
+            u = -held_u * frac
+            shares[t] = held_sh - e.shares
+            basis[t] = basis.get(t, 0.0) * (1 - frac)
+        units[t] = held_u + u
+        units_out[i] = u
+    for t, rest in pending.items():
+        for _, ratio in rest:
+            shares[t] *= ratio
+    return units_out, shares, basis
 
 
-def _units_frame(entries: list[Entry], close_local: pd.DataFrame) -> pd.DataFrame:
+def with_units(entries: list[Entry], close_local: pd.DataFrame,
+               splits: dict[str, pd.Series] | None = None) -> list[tuple[Entry, float]]:
+    """Signed adjusted units per entry: BUY +, SELL - (pro rata), DEPOSIT/WITHDRAW 0.
+    Pass splits whenever a split may fall between a ticker's buys and sells."""
+    units, _, _ = _walk(entries, close_local, splits)
+    return list(zip(entries, units))
+
+
+def _units_frame(entries: list[Entry], close_local: pd.DataFrame,
+                 splits: dict[str, pd.Series] | None) -> pd.DataFrame:
     """Cumulative adjusted units per ticker on every day from the first entry on."""
     start = min(_effective_day(e, close_local) for e in entries)
     idx = close_local.index[close_local.index >= start]
     tickers = sorted({e.ticker for e in entries if _is_trade(e)})
     delta = pd.DataFrame(0.0, index=idx, columns=tickers)
-    for e, u in with_units(entries, close_local):
+    for e, u in with_units(entries, close_local, splits):
         if _is_trade(e):
             delta.at[_effective_day(e, close_local), e.ticker] += u
     units = delta.cumsum()
     return units.mask(units.abs() < _ZERO, 0.0)
 
 
-def daily_state(entries: list[Entry], close_local: pd.DataFrame,
-                fx: pd.DataFrame) -> pd.DataFrame:
+def daily_state(entries: list[Entry], close_local: pd.DataFrame, fx: pd.DataFrame,
+                splits: dict[str, pd.Series] | None = None) -> pd.DataFrame:
     """Columns value (holdings USD + cash), cash, flow (deposits - withdrawals + implied
     deposits). A day's cash shortfall after all its entries becomes an implied deposit."""
-    units = _units_frame(entries, close_local)
+    units = _units_frame(entries, close_local, splits)
     idx, tickers = units.index, list(units.columns)
     held = units * close_local.loc[idx, tickers] * fx.loc[idx, tickers]
     holdings = held.where(units != 0, 0.0).sum(axis=1)
@@ -117,47 +167,16 @@ def period_returns(state: pd.DataFrame, freq: Literal["M", "W"]) -> pd.Series:
     return r[prev.notna() & (prev != 0)]
 
 
-def _split_dates(s: pd.Series | None) -> list[tuple[pd.Timestamp, float]]:
-    if s is None or s.empty:
-        return []
-    idx = pd.DatetimeIndex(s.index)
-    if idx.tz is not None:
-        idx = idx.tz_localize(None)
-    return sorted(zip(idx.normalize(), s.astype(float)))
-
-
 def current_holdings(entries: list[Entry], close_local: pd.DataFrame, fx: pd.DataFrame,
                      splits: dict[str, pd.Series]) -> pd.DataFrame:
     """Index ticker (+ CASH when cash > 0.005), columns per _HOLDING_COLS. Shares are
     split-adjusted real shares; cost uses the average-cost method in USD."""
     if not entries:
         return pd.DataFrame(columns=_HOLDING_COLS, dtype=float)
-    state = daily_state(entries, close_local, fx)
-    units = _units_frame(entries, close_local).iloc[-1]
+    state = daily_state(entries, close_local, fx, splits)
+    units = _units_frame(entries, close_local, splits).iloc[-1]
     last = units.name
-
-    # Average cost: walk trades in date order, applying splits as they pass. A split dated
-    # on an entry's own date is already reflected in that entry's shares.
-    shares: dict[str, float] = {}
-    basis: dict[str, float] = {}
-    pending = {t: _split_dates(splits.get(t)) for t in units.index}
-    trades = sorted((e for e in entries if _is_trade(e)),
-                    key=lambda e: (e.date, _DAY_ORDER[e.kind]))
-    for e in trades:
-        t, d = e.ticker, pd.Timestamp(e.date)
-        while pending[t] and pending[t][0][0] <= d:
-            shares[t] = shares.get(t, 0.0) * pending[t].pop(0)[1]
-        held = shares.get(t, 0.0)
-        if e.kind == "BUY":
-            shares[t] = held + e.shares
-            basis[t] = basis.get(t, 0.0) + e.shares * e.price * fx.at[_price_day(e, close_local), t]
-        else:
-            frac = min(e.shares / held, 1.0) if held > _ZERO else 0.0
-            basis[t] = basis.get(t, 0.0) * (1 - frac)
-            shares[t] = held - e.shares
-    for t, rest in pending.items():
-        for _, ratio in rest:
-            shares[t] = shares.get(t, 0.0) * ratio
+    _, shares, basis = _walk(entries, close_local, splits, fx)
 
     rows = {}
     for t, u in units.items():
