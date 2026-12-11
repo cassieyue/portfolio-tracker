@@ -30,7 +30,7 @@ def sell(d, t, sh, px):
 def test_buy_only_log_return_equals_price_return():
     close = frame("2024-01-02", "2024-02-29",
                   AAA=lambda i: np.where(i.month == 1, 100.0, 110.0))
-    st = L.daily_state([buy(date(2024, 1, 10), "AAA", 10, 100)], close, ones_like(close))
+    st = L.daily_state([buy(date(2024, 1, 10), "AAA", 10, 100)], close, ones_like(close), splits={})
     r = L.period_returns(st, "M")
     assert list(r.index) == [pd.Timestamp("2024-02-29")]
     assert r.iloc[0] == pytest.approx(0.10)
@@ -43,7 +43,7 @@ def test_deposit_is_not_return():
     close = frame("2024-01-02", "2024-03-29", AAA=100.0)
     entries = [buy(date(2024, 1, 3), "AAA", 10, 100),
                Entry(date=date(2024, 2, 14), kind="DEPOSIT", amount=1000)]
-    st = L.daily_state(entries, close, ones_like(close))
+    st = L.daily_state(entries, close, ones_like(close), splits={})
     r = L.period_returns(st, "M")
     assert r.tolist() == pytest.approx([0.0, 0.0])
     assert st.loc["2024-02-14", "flow"] == pytest.approx(1000)
@@ -57,7 +57,7 @@ def test_split_does_not_change_value():
     close = frame("2024-01-02", "2024-01-31", AAA=50.0)
     splits = {"AAA": pd.Series([2.0], index=pd.DatetimeIndex(["2024-01-16 09:30:00"]))}
     entries = [buy(date(2024, 1, 3), "AAA", 10, 100)]
-    st = L.daily_state(entries, close, ones_like(close))
+    st = L.daily_state(entries, close, ones_like(close), splits={})
     assert st["value"].diff().dropna().abs().max() == pytest.approx(0)
     assert st["value"].iloc[-1] == pytest.approx(1000)
     h = L.current_holdings(entries, close, ones_like(close), splits)
@@ -83,9 +83,9 @@ def test_weekend_trade_uses_prior_friday():
     close = frame("2024-01-02", "2024-01-31",
                   AAA=lambda i: np.where(i <= "2024-01-05", 100.0, 120.0))
     e = buy(date(2024, 1, 6), "AAA", 10, 100)
-    [(_, units)] = L.with_units([e], close)
+    [(_, units)] = L.with_units([e], close, splits={})
     assert units == pytest.approx(10)
-    st = L.daily_state([e], close, ones_like(close))
+    st = L.daily_state([e], close, ones_like(close), splits={})
     assert st.index[0] == pd.Timestamp("2024-01-05")
     assert st.loc["2024-01-05", "value"] == pytest.approx(1000)
     assert st.loc["2024-01-05", "flow"] == pytest.approx(1000)
@@ -96,7 +96,7 @@ def test_weekend_trade_uses_prior_friday():
 def test_trade_before_history_raises():
     close = frame("2024-01-02", "2024-01-31", AAA=100.0)
     with pytest.raises(ValueError, match="No price for AAA on or before 2023-12-29"):
-        L.with_units([buy(date(2023, 12, 29), "AAA", 1, 100)], close)
+        L.with_units([buy(date(2023, 12, 29), "AAA", 1, 100)], close, splits={})
 
 
 def test_fully_sold_ticker_excluded_from_holdings_but_in_returns():
@@ -105,7 +105,7 @@ def test_fully_sold_ticker_excluded_from_holdings_but_in_returns():
     entries = [buy(date(2024, 1, 2), "AAA", 10, 100), buy(date(2024, 1, 2), "BBB", 20, 50),
                sell(date(2024, 2, 15), "AAA", 10, 120)]
     fx = ones_like(close)
-    st = L.daily_state(entries, close, fx)
+    st = L.daily_state(entries, close, fx, splits={})
     r = L.period_returns(st, "M")
     assert r.loc["2024-02-29"] == pytest.approx(0.10)   # AAA's gain counts
     assert r.loc["2024-03-31"] == pytest.approx(0.0)
@@ -126,7 +126,7 @@ def test_hk_ticker_converted_to_usd():
     fx = close.copy()
     fx["0700.HK"], fx["AAA"] = 0.128, 1.0
     entries = [buy(date(2024, 1, 3), "0700.HK", 100, 400)]
-    st = L.daily_state(entries, close, fx)
+    st = L.daily_state(entries, close, fx, splits={})
     assert st.loc["2024-01-03", "flow"] == pytest.approx(5120)
     assert st["value"].iloc[-1] == pytest.approx(5120)
     h = L.current_holdings(entries, close, fx, {})
@@ -141,7 +141,7 @@ def test_same_day_sell_funds_buy_without_implied_deposit():
     entries = [buy(date(2024, 1, 3), "AAA", 10, 100),
                buy(date(2024, 1, 10), "BBB", 20, 50),   # listed before the sell on purpose
                sell(date(2024, 1, 10), "AAA", 10, 100)]
-    st = L.daily_state(entries, close, ones_like(close))
+    st = L.daily_state(entries, close, ones_like(close), splits={})
     assert st.loc["2024-01-10", "flow"] == pytest.approx(0)
     assert st["flow"].sum() == pytest.approx(1000)
     assert st["value"].iloc[-1] == pytest.approx(1000)
@@ -151,7 +151,7 @@ def test_withdraw_reduces_cash_and_is_negative_flow():
     close = frame("2024-01-02", "2024-01-31", AAA=100.0)
     entries = [Entry(date=date(2024, 1, 3), kind="DEPOSIT", amount=500),
                Entry(date=date(2024, 1, 5), kind="WITHDRAW", amount=200)]
-    st = L.daily_state(entries, close, ones_like(close))
+    st = L.daily_state(entries, close, ones_like(close), splits={})
     assert st.loc["2024-01-05", "flow"] == pytest.approx(-200)
     assert st["cash"].iloc[-1] == pytest.approx(300)
     assert st["value"].iloc[-1] == pytest.approx(300)
@@ -171,10 +171,10 @@ def test_full_sell_at_price_off_close_leaves_no_units():
     close = frame("2024-01-02", "2024-02-29", AAA=100.0)
     entries = [buy(date(2024, 1, 3), "AAA", 10, 100), sell(date(2024, 2, 15), "AAA", 10, 105)]
     fx = ones_like(close)
-    units = [u for _, u in L.with_units(entries, close)]
+    units = [u for _, u in L.with_units(entries, close, splits={})]
     assert units == [pytest.approx(10), -10.0]
     assert sum(units) == 0.0
-    st = L.daily_state(entries, close, fx)
+    st = L.daily_state(entries, close, fx, splits={})
     assert st["value"].iloc[-1] == pytest.approx(1050)
     assert L.period_returns(st, "M").loc["2024-02-29"] == pytest.approx(0.05)  # sale proceeds
     h = L.current_holdings(entries, close, fx, {})
@@ -185,9 +185,9 @@ def test_full_sell_after_split_closes_position():
     close = frame("2024-01-02", "2024-01-31", AAA=50.0)
     splits = {"AAA": pd.Series([2.0], index=pd.DatetimeIndex(["2024-01-16 09:30:00"]))}
     entries = [buy(date(2024, 1, 3), "AAA", 10, 100), sell(date(2024, 1, 22), "AAA", 20, 50)]
-    units = [u for _, u in L.with_units(entries, close, splits)]
+    units = [u for _, u in L.with_units(entries, close, splits=splits)]
     assert sum(units) == 0.0
-    st = L.daily_state(entries, close, ones_like(close), splits)
+    st = L.daily_state(entries, close, ones_like(close), splits=splits)
     assert st["value"].iloc[-1] == pytest.approx(1000)
     h = L.current_holdings(entries, close, ones_like(close), splits)
     assert list(h.index) == ["CASH"]
@@ -196,9 +196,23 @@ def test_full_sell_after_split_closes_position():
 def test_partial_sell_of_half_keeps_half_units_and_avg_cost():
     close = frame("2024-01-02", "2024-01-31", AAA=100.0)
     entries = [buy(date(2024, 1, 3), "AAA", 10, 100), sell(date(2024, 1, 10), "AAA", 5, 120)]
-    units = [u for _, u in L.with_units(entries, close)]
+    units = [u for _, u in L.with_units(entries, close, splits={})]
     assert sum(units) == pytest.approx(5)
     h = L.current_holdings(entries, close, ones_like(close), {})
     assert h.loc["AAA", "shares"] == pytest.approx(5)
     assert h.loc["AAA", "avg_cost_usd"] == pytest.approx(100)
     assert h.loc["AAA", "market_value"] == pytest.approx(500)
+
+
+def test_post_split_partial_sell_keeps_value_and_splits_are_required():
+    close = frame("2024-01-02", "2024-01-31", AAA=50.0)
+    splits = {"AAA": pd.Series([2.0], index=pd.DatetimeIndex(["2024-01-16 09:30:00"]))}
+    entries = [buy(date(2024, 1, 3), "AAA", 10, 100), sell(date(2024, 1, 22), "AAA", 10, 50)]
+    fx = ones_like(close)
+    st = L.daily_state(entries, close, fx, splits=splits)
+    assert st["value"].iloc[-1] == pytest.approx(1000)
+    assert st["value"].diff().dropna().abs().max() == pytest.approx(0)
+    with pytest.raises(TypeError):
+        L.daily_state(entries, close, fx)
+    with pytest.raises(TypeError):
+        L.with_units(entries, close)
