@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 from datetime import date, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Callable, Literal
 
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, UploadFile
@@ -27,6 +28,22 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 NO_TRADES = "Add trades to use the solver"
 NO_HOLDINGS = "No current holdings to optimize — the solver uses the stocks you hold today"
 ALLOWED_HOSTS = ["127.0.0.1", "localhost", "testserver"]  # DNS-rebinding guard
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+# Scripts only from this server: no third-party code can run next to your trades.
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; "
+       "frame-ancestors 'none'")
+
+
+def _same_origin(request: Request) -> bool:
+    """False when a state-changing request plainly comes from another site."""
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        return False
+    origin = request.headers.get("origin")
+    if origin is None:
+        return True  # same-origin fetches from older browsers and non-browser clients
+    host = urlsplit(origin).hostname
+    return host in ALLOWED_HOSTS
 
 
 class EntryIn(BaseModel):
@@ -69,6 +86,14 @@ def _traded(entries: list[Entry]) -> set[str]:
 def create_app(store: Store, market, today_fn: Callable[[], date] = date.today) -> FastAPI:
     app = FastAPI(title="Portfolio Tracker")
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
+
+    @app.middleware("http")
+    async def origin_guard(request: Request, call_next):
+        if request.method not in SAFE_METHODS and not _same_origin(request):
+            return JSONResponse({"detail": "Cross-site request refused"}, status_code=403)
+        response = await call_next(request)
+        response.headers["Content-Security-Policy"] = CSP
+        return response
     api = APIRouter(prefix="/api")
 
     @app.exception_handler(MarketDataError)

@@ -249,8 +249,8 @@ def test_frontend_assets_served(client, path):
 
 def test_index_loads_chartjs_and_main_module(client):
     html = client.get("/").text
-    assert ('<script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js" '
-            'crossorigin="anonymous"></script>') in html   # exact version pinned
+    assert '<script src="/vendor/chart.umd.min.js"></script>' in html   # served locally
+    assert "cdn.jsdelivr" not in html and "https://" not in html
     assert '<script type="module" src="/js/main.js">' in html
 
 
@@ -401,3 +401,26 @@ def test_ticker_check_network_failure_is_503(tmp_path):
     r = client.post("/api/entries", json=entry())
     assert r.status_code == 503
     assert r.json()["detail"].startswith("Market data unavailable")
+
+
+def test_vendored_chartjs_is_served_with_strict_csp(client):
+    r = client.get("/vendor/chart.umd.min.js")
+    assert r.status_code == 200 and "Chart.js v4.6.3" in r.text[:200]
+    assert "script-src 'self'" in client.get("/").headers["content-security-policy"]
+
+
+@pytest.mark.parametrize("headers", [{"origin": "https://evil.example"},
+                                     {"sec-fetch-site": "cross-site"}])
+def test_cross_site_writes_refused(client, headers):
+    body = {"date": "2024-01-02", "kind": "DEPOSIT", "amount": 1000}
+    assert client.post("/api/entries", json=body, headers=headers).status_code == 403
+    assert client.post("/api/refresh", headers=headers).status_code == 403
+    assert client.get("/api/entries", headers=headers).status_code == 200
+    assert client.get("/api/entries").json() == []
+
+
+@pytest.mark.parametrize("origin", [None, "http://127.0.0.1:8000", "http://localhost:8765"])
+def test_same_origin_writes_allowed(client, origin):
+    headers = {"origin": origin, "sec-fetch-site": "same-origin"} if origin else {}
+    body = {"date": "2024-01-02", "kind": "DEPOSIT", "amount": 1000}
+    assert client.post("/api/entries", json=body, headers=headers).status_code == 200

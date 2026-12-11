@@ -45,11 +45,10 @@ Prices and fundamentals come from Yahoo Finance via `yfinance`; factor and risk-
 
 ## Privacy
 
-Your trades and cached market data live only in `data/`, which is gitignored (as are `*.db` files). The server binds to `127.0.0.1` only and rejects requests whose `Host` header is not `127.0.0.1` or `localhost`. Outbound requests:
+Your trades and cached market data live only in `data/`, which is gitignored (as are `*.db` files). The server binds to `127.0.0.1` only and rejects requests whose `Host` header is not `127.0.0.1` or `localhost`, refuses changes that come from other websites, and only runs scripts it serves itself (Chart.js 4.6.3 is included in `static/vendor/`). Outbound requests:
 
 - **Yahoo Finance** (via `yfinance`): the ticker symbols you trade, FX symbols such as `GBPUSD=X`, and the benchmark/stand-in symbols (`SPY`, `AGG`, `VTI`, `^IRX`) — for prices, splits and metadata.
 - **Kenneth French Data Library**: a download of the published factor files (nothing about you is sent).
-- **jsDelivr CDN**: your browser loads the Chart.js script (pinned version) when a page loads.
 
 No portfolio data — shares, prices, amounts, notes or values — is sent anywhere. Never commit real trades to a public repo.
 
