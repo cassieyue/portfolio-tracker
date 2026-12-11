@@ -172,11 +172,14 @@ def test_ticker_exists_true(tmp_path, install):
 
 
 def test_factors_weekly_many_weeks_per_month(tmp_path, install, monkeypatch):
-    _french(monkeypatch)
-    months = {f"2024-{m:02d}": 100.0 + m for m in range(1, 7)}
+    # long French history, request window with several weeks per month
+    idx = pd.date_range("2021-06-30", "2024-02-29", freq="ME")  # starts before VTI
+    fr = pd.DataFrame({"MKTRF": 0.01, "SMB": 0.0, "HML": 0.0, "UMD": 0.0, "RF": 0.004}, index=idx)
+    monkeypatch.setattr(market, "_french_monthly", lambda: fr)
+    months = {m.strftime("%Y-%m"): 100.0 + i for i, m in enumerate(pd.date_range("2022-01-31", "2024-05-31", freq="ME"))}
     install({"VTI": bday_series(months), "^IRX": bday_series({m: 5.0 for m in months})})
-    f = MarketData(tmp_path).factors(date(2024, 1, 1), date(2024, 6, 28), "W")
-    assert len(f) >= 20 and f.index.is_unique
-    assert f.loc["2024-02-23", "RF"] == pytest.approx(1.004 ** (12 / 52) - 1)
-    assert f.loc["2024-05-24", "RF"] == pytest.approx((1 + 0.05 / 12) ** (12 / 52) - 1)
-    assert f.loc["2024-05-24", "stand_in"] and not f.loc["2024-01-26", "stand_in"]
+    f = MarketData(tmp_path).factors(date(2024, 2, 1), date(2024, 5, 24), "W")
+    assert len(f) >= 15 and f.index.is_unique
+    assert f.loc["2024-02-16", "RF"] == pytest.approx(1.004 ** (12 / 52) - 1)
+    assert f.loc["2024-05-10", "RF"] == pytest.approx((1 + 0.05 / 12) ** (12 / 52) - 1)
+    assert f.loc["2024-05-10", "stand_in"] and not f.loc["2024-02-16", "stand_in"]
