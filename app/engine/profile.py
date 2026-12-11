@@ -37,7 +37,7 @@ def _iso(idx) -> list[str]:
     return [d.date().isoformat() for d in idx]
 
 
-def _last_complete(today: date, freq: str) -> pd.Timestamp:
+def last_complete_period(today: date, freq: str) -> pd.Timestamp:
     """Label of the last completed period ending on or before today."""
     t = pd.Timestamp(today)
     if freq == "M":
@@ -62,7 +62,7 @@ def _aligned(state, market, freq, fetch_start, start, today) -> pd.DataFrame:
     fac = fac.assign(rf=fac["RF"], mkt=fac["MKTRF"] + fac["RF"])
     df = pd.concat([port, spy], axis=1, join="inner").join(fac, how="inner")
     df = df.dropna(subset=["port", "spy", "rf"])
-    keep = (df.index <= _last_complete(today, freq)) & (df.index >= pd.Timestamp(start))
+    keep = (df.index <= last_complete_period(today, freq)) & (df.index >= pd.Timestamp(start))
     return df[keep]
 
 
@@ -155,6 +155,18 @@ def _allocation(holdings: pd.DataFrame, tags: dict, targets: dict) -> list[dict]
     return rows
 
 
+def market_inputs(entries: list[Entry], market, today: date) -> dict:
+    """Prices, FX, splits and current holdings for the traded tickers of a non-empty log.
+    Keys: tickers, close_local, fx, splits, holdings."""
+    fetch_start = min(e.date for e in entries) - timedelta(days=10)
+    tickers = sorted({e.ticker for e in entries if e.kind in ("BUY", "SELL")})
+    splits = {t: market.splits(t) for t in tickers}
+    close = market.daily_close_local(tickers, fetch_start, today)
+    fx = market.fx_to_usd(tickers, fetch_start, today)
+    return {"tickers": tickers, "close_local": close, "fx": fx, "splits": splits,
+            "holdings": current_holdings(entries, close, fx, splits)}
+
+
 def build_profile(entries: list[Entry], market, tags: dict, targets: dict,
                   freq: Literal["M", "W"] = "M", start: date | None = None,
                   today: date | None = None) -> dict:
@@ -164,12 +176,10 @@ def build_profile(entries: list[Entry], market, tags: dict, targets: dict,
     first = min(e.date for e in entries)
     start = start or first
     fetch_start = first - timedelta(days=10)
-    traded = sorted({e.ticker for e in entries if e.kind in ("BUY", "SELL")})
-    splits = {t: market.splits(t) for t in traded}
-    close = market.daily_close_local(traded, fetch_start, today)
-    fx = market.fx_to_usd(traded, fetch_start, today)
+    inputs = market_inputs(entries, market, today)
+    close, fx, splits = inputs["close_local"], inputs["fx"], inputs["splits"]
     state = daily_state(entries, close, fx, splits=splits)
-    holdings = current_holdings(entries, close, fx, splits)
+    holdings = inputs["holdings"]
     notes: list[str] = []
 
     df = _aligned(state, market, freq, fetch_start, start, today)
@@ -196,7 +206,7 @@ def build_profile(entries: list[Entry], market, tags: dict, targets: dict,
     for t, wt in holdings["weight"].items():
         asset_class[bucket_of(t, tags)] += float(wt)
 
-    risk_end = df_m.index[-1] if len(df_m) else _last_complete(today, "M")
+    risk_end = df_m.index[-1] if len(df_m) else last_complete_period(today, "M")
     risk_records, corr = _risk(w, market, risk_end, notes)
 
     metas = {t: market.meta(t) for t in w.index}

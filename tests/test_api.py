@@ -1,0 +1,240 @@
+from datetime import date
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api import create_app
+from app.models import Entry
+from app.store import Store
+from tests.fakes import FakeMarket
+
+TODAY = date(2026, 11, 30)
+
+
+def make_client(tmp_path, market=None, today=TODAY) -> tuple[TestClient, Store]:
+    store = Store(tmp_path / "t.db")
+    app = create_app(store, market or FakeMarket(), today_fn=lambda: today)
+    return TestClient(app), store
+
+
+@pytest.fixture
+def client(tmp_path):
+    return make_client(tmp_path)[0]
+
+
+def entry(kind="BUY", ticker="AAPL", shares=10, price=100.0, amount=None, d="2024-01-15"):
+    return {"date": d, "kind": kind, "ticker": ticker, "shares": shares, "price": price,
+            "amount": amount, "note": "", "reason": "", "thesis": ""}
+
+
+def deposit(amount=10000.0, d="2024-01-02"):
+    return entry("DEPOSIT", None, None, None, amount, d)
+
+
+def test_add_buy_then_holdings_lists_it(client):
+    assert client.post("/api/entries", json=deposit()).status_code == 200
+    r = client.post("/api/entries", json=entry(ticker=" aapl "))
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ticker"] == "AAPL" and body["date"] == "2024-01-15" and body["id"]
+    listed = client.get("/api/entries").json()
+    assert [e["kind"] for e in listed] == ["DEPOSIT", "BUY"]
+    holdings = client.get("/api/holdings").json()["holdings"]
+    aapl = next(h for h in holdings if h["ticker"] == "AAPL")
+    assert aapl["shares"] == 10
+    assert aapl["asset_type"] == "Stock" and aapl["cap_bucket"] == "Large Cap"
+    cash = next(h for h in holdings if h["ticker"] == "CASH")
+    assert cash["cap_bucket"] == "Cash"
+
+
+def test_deposit_ticker_forced_none(client):
+    r = client.post("/api/entries", json={**deposit(), "ticker": "XYZ"})
+    assert r.status_code == 200 and r.json()["ticker"] is None
+
+
+def test_empty_holdings(client):
+    assert client.get("/api/holdings").json() == {"holdings": []}
+
+
+def test_invalid_sell_is_422(client):
+    r = client.post("/api/entries", json=entry("SELL", shares=5))
+    assert r.status_code == 422
+    assert "Cannot sell 5 AAPL" in r.json()["detail"]
+    assert client.get("/api/entries").json() == []
+
+
+def test_future_date_is_422(client):
+    r = client.post("/api/entries", json=entry(d="2026-12-25"))
+    assert r.status_code == 422 and r.json()["detail"] == "Date is in the future"
+
+
+def test_put_updates_and_validates(client):
+    eid = client.post("/api/entries", json=entry()).json()["id"]
+    r = client.put(f"/api/entries/{eid}", json=entry(shares=20))
+    assert r.status_code == 200 and r.json()["shares"] == 20
+    assert client.put(f"/api/entries/{eid}", json=entry(shares=-1)).status_code == 422
+    assert client.put("/api/entries/999", json=entry()).status_code == 404
+    assert client.delete("/api/entries/999").status_code == 404
+
+
+def test_put_or_delete_breaking_later_sell_is_422(client):
+    buy = client.post("/api/entries", json=entry(shares=10)).json()["id"]
+    client.post("/api/entries", json=entry("SELL", shares=8, d="2024-06-03"))
+    before = client.get("/api/entries").json()
+    r = client.put(f"/api/entries/{buy}", json=entry(shares=5))
+    assert r.status_code == 422 and "Cannot sell 8 AAPL" in r.json()["detail"]
+    r = client.delete(f"/api/entries/{buy}")
+    assert r.status_code == 422 and "Cannot sell 8 AAPL" in r.json()["detail"]
+    assert client.get("/api/entries").json() == before
+
+
+def test_delete(client):
+    eid = client.post("/api/entries", json=deposit()).json()["id"]
+    assert client.delete(f"/api/entries/{eid}").status_code == 200
+    assert client.get("/api/entries").json() == []
+
+
+def test_template_download(client):
+    r = client.get("/api/template.csv")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/csv")
+    assert r.headers["content-disposition"] == 'attachment; filename="trades_template.csv"'
+    assert r.text.startswith("date,ticker,side")
+
+
+def test_import_preview_and_commit(client):
+    csv_text = ("﻿date,ticker,side,shares,price,amount\n"
+                "2024-01-02,,DEPOSIT,,,5000\n"
+                "2024-01-15,msft,BUY,5,300,\n"
+                "2024-02-01,MSFT,SELL,50,310,\n")
+    r = client.post("/api/import/preview",
+                    files={"file": ("t.csv", csv_text.encode("utf-8"), "text/csv")})
+    assert r.status_code == 200
+    rows = r.json()["rows"]
+    assert len(rows) == 3 and rows[1]["entry"]["ticker"] == "MSFT"
+    assert rows[2]["error"].startswith("Cannot sell")
+    bad = client.post("/api/import/commit", json={"rows": rows, "import_duplicates": False})
+    assert bad.status_code == 422 and "Import refused" in bad.json()["detail"]
+    ok = client.post("/api/import/commit",
+                     json={"rows": rows[:2], "import_duplicates": False})
+    assert ok.status_code == 200 and ok.json() == {"added": 2}
+    assert len(client.get("/api/entries").json()) == 2
+    assert client.get("/api/tags").json()["MSFT"] == {"asset_type": "Stock",
+                                                      "cap_bucket": "Large Cap"}
+
+
+def test_default_tags_from_meta(tmp_path):
+    meta = {
+        "BND": {"quote_type": "ETF", "category": "Intermediate Core Bond"},
+        "VWO": {"quote_type": "ETF", "category": "Diversified Emerging Mkts"},
+        "VEA": {"quote_type": "ETF", "category": "Foreign Large Blend"},
+        "IJR": {"quote_type": "ETF", "category": "Small Blend"},
+        "IJH": {"quote_type": "ETF", "category": "Mid-Cap Blend"},
+        "SPY": {"quote_type": "ETF", "category": "Large Blend"},
+        "SMOL": {"market_cap": 1e9},
+        "MIDC": {"market_cap": 5e9},
+        "NOCAP": {"market_cap": None},
+        "ASML": {"country": "Netherlands"},
+        "0700.HK": {},
+        "WEIRD": {"quote_type": "CRYPTOCURRENCY"},
+    }
+    client, _ = make_client(tmp_path, FakeMarket(meta=meta))
+    for t in meta:
+        assert client.post("/api/entries", json=entry(ticker=t)).status_code == 200
+    tags = client.get("/api/tags").json()
+    got = {t: (v["asset_type"], v["cap_bucket"]) for t, v in tags.items()}
+    assert got == {
+        "BND": ("Bond", "Bond"), "VWO": ("ETF", "Emerging Markets"),
+        "VEA": ("ETF", "International"), "IJR": ("ETF", "Small Cap"),
+        "IJH": ("ETF", "Mid Cap"), "SPY": ("ETF", "Large Cap"),
+        "SMOL": ("Stock", "Small Cap"), "MIDC": ("Stock", "Mid Cap"),
+        "NOCAP": ("Stock", "Large Cap"), "ASML": ("Stock", "International"),
+        "0700.HK": ("Stock", "International"), "WEIRD": ("Other", "Large Cap"),
+    }
+
+
+def test_existing_tag_not_overwritten_and_put_tag(client):
+    client.post("/api/entries", json=entry())
+    r = client.put("/api/tags/aapl", json={"asset_type": "ETF", "cap_bucket": "Mid Cap"})
+    assert r.status_code == 200
+    assert client.get("/api/tags").json()["AAPL"] == {"asset_type": "ETF",
+                                                      "cap_bucket": "Mid Cap"}
+    bad = client.put("/api/tags/AAPL", json={"asset_type": "Crypto", "cap_bucket": "Mid Cap"})
+    assert bad.status_code == 422
+    bad = client.put("/api/tags/AAPL", json={"asset_type": "Stock", "cap_bucket": "Huge"})
+    assert bad.status_code == 422
+
+
+def test_targets_validation(client):
+    assert client.get("/api/targets").json() == {}
+    good = {"Large Cap": 0.6, "Bond": 0.3, "Cash": 0.1}
+    assert client.put("/api/targets", json=good).status_code == 200
+    assert client.get("/api/targets").json() == good
+    for bad in ({"Large Cap": 0.5}, {"Large Cap": 1.2, "Bond": -0.2},
+                {"Crypto": 1.0}, {"Large Cap": 0.995, "Bond": 0.02}):
+        r = client.put("/api/targets", json=bad)
+        assert r.status_code == 422, bad
+        assert r.json()["detail"]
+    assert client.get("/api/targets").json() == good
+    assert client.put("/api/targets", json={}).status_code == 200
+    assert client.get("/api/targets").json() == {}
+
+
+def test_profile_returns_payload(client):
+    client.post("/api/entries", json=deposit(d="2022-01-03"))
+    client.post("/api/entries", json=entry(d="2022-01-10"))
+    r = client.get("/api/profile?freq=M")
+    assert r.status_code == 200
+    body = r.json()
+    for k in ("holdings", "metrics", "cumulative", "benchmark", "allocation", "notes"):
+        assert k in body
+    assert client.get("/api/profile?freq=W&start=2023-01-01").status_code == 200
+    assert client.get("/api/profile?freq=D").status_code == 422
+    assert client.get("/api/profile?start=notadate").status_code == 422
+
+
+def test_profile_empty(client):
+    assert client.get("/api/profile").json() == {"empty": True}
+
+
+def test_solver_returns_payload(tmp_path):
+    client, _ = make_client(tmp_path, today=date(2026, 11, 20))  # November incomplete
+    client.post("/api/entries", json=deposit(50000.0, d="2015-01-02"))
+    for t in ("AAPL", "MSFT", "JNJ"):
+        client.post("/api/entries", json=entry(ticker=t, d="2015-01-05"))
+    r = client.get("/api/solver?years=10&window=60")
+    assert r.status_code == 200
+    body = r.json()
+    for k in ("weights", "performance", "frontier", "train_period", "test_period",
+              "disclaimer"):
+        assert k in body
+    assert body["test_period"]["end"] <= "2026-10-31"
+    assert set(body["weights"]["tickers"]) == {"AAPL", "MSFT", "JNJ"}
+    assert client.get("/api/solver?years=10&cap=0.5").json()["cap"] == 0.5
+    assert client.get("/api/solver?years=2").status_code == 422
+    assert client.get("/api/solver?window=6").status_code == 422
+    assert client.get("/api/solver?cap=0").status_code == 422
+
+
+def test_solver_without_holdings(client):
+    r = client.get("/api/solver")
+    assert r.status_code == 200 and r.json() == {"error": "Add trades to use the solver"}
+
+
+def test_market_failure_is_503_with_detail(tmp_path):
+    client, store = make_client(tmp_path, FakeMarket(fail=True))
+    store.add(Entry(date(2024, 1, 2), "DEPOSIT", amount=1000.0))
+    store.add(Entry(date(2024, 1, 15), "BUY", "AAPL", 1.0, 100.0))
+    r = client.get("/api/profile")
+    assert r.status_code == 503
+    assert r.json()["detail"] == "FakeMarket configured to fail"
+    assert client.get("/api/holdings").status_code == 503
+
+
+def test_refresh(client):
+    assert client.post("/api/refresh").json() == {"ok": True}
+
+
+def test_static_index_served(client):
+    r = client.get("/")
+    assert r.status_code == 200 and "Portfolio Tracker" in r.text
