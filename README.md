@@ -25,14 +25,15 @@ On the Trades page use **Download template** (or fetch `/api/template.csv`). Col
 `date, ticker, side, shares, price, amount, note, reason, thesis`
 
 - `side` is BUY, SELL, DEPOSIT or WITHDRAW. BUY/SELL use `shares` and `price`; DEPOSIT/WITHDRAW use `amount` (no ticker).
-- Dates: `YYYY-MM-DD` or `MM/DD/YYYY`. `note`, `reason`, `thesis` are optional.
+- Dates: `YYYY-MM-DD`, `MM/DD/YYYY`, `M/D/YYYY` or `M/D/YY`. `note`, `reason`, `thesis` are optional.
 - `examples/example_trades.csv` is a made-up file you can import to try the app.
 - Re-importing rows that already exist is flagged as duplicates in the preview.
 - Foreign tickers are priced in their local currency and converted to USD via FX rates.
+- London tickers (`.L`): enter the price in pence (GBp), as Yahoo quotes it — e.g. 2,450 for £24.50.
 
 ## Methods
 
-**Final Project strategies** (Northeastern FINA4335 Computational Methods): NOBD (no bounds), BD (bounded), GMVP (global minimum variance), rolling-window optimization, EW (equal weight), MKT (market) and YOURS (your actual portfolio), fit on a training window and evaluated on a held-out test window. Statistics follow the class formulas: Sharpe ratio `(mean excess / std) * sqrt(k)`, annualized volatility `std * sqrt(k)`, total return `(1+r).prod() - 1`, max drawdown `(v / v.cummax() - 1).min()`, turnover, and Carhart four-factor regression (MKT-RF, SMB, HML, UMD). `k` is 12 for monthly and 52 for weekly data. Optimization uses `scipy.optimize.minimize` on the negative Sharpe ratio with a fully-invested constraint.
+**Final Project strategies** (Northeastern FINA4335 Computational Methods): NOBD (max-Sharpe, long-only, no per-asset cap), BD (max-Sharpe with a per-asset cap), GMVP (minimum variance), rolling-window max-Sharpe (ROLL_NOBD, ROLL_BD), EW (equal weight) and YOURS (your actual portfolio), fit on a training window and evaluated on a held-out test window. Statistics follow the class formulas: Sharpe ratio `(mean excess / std) * sqrt(k)`, annualized volatility `std * sqrt(k)`, total return `(1+r).prod() - 1`, max drawdown `(v / v.cummax() - 1).min()`, turnover, and Carhart four-factor regression (MKT-RF, SMB, HML, UMD). `k` is 12 for monthly and 52 for weekly data. Optimization uses `scipy.optimize.minimize` on the negative Sharpe ratio with a fully-invested constraint. MKT is the market benchmark (Fama-French market return), shown for comparison and not optimized.
 
 **Portfolio analytics** (Northeastern FINA4219): concentration, risk contribution, correlation and diversification read, Brinson attribution against a target allocation, ETF look-through, efficient frontier with capital allocation line, and a two-fund split.
 
@@ -44,7 +45,13 @@ Prices and fundamentals come from Yahoo Finance via `yfinance`; factor and risk-
 
 ## Privacy
 
-Your trades and cached market data live only in `data/`, which is gitignored (as are `*.db` files). The server binds to `127.0.0.1` only. The only things sent out are ticker symbols to the data providers above. Never commit real trades to a public repo.
+Your trades and cached market data live only in `data/`, which is gitignored (as are `*.db` files). The server binds to `127.0.0.1` only and rejects requests whose `Host` header is not `127.0.0.1` or `localhost`. Outbound requests:
+
+- **Yahoo Finance** (via `yfinance`): the ticker symbols you trade, FX symbols such as `GBPUSD=X`, and the benchmark/stand-in symbols (`SPY`, `AGG`, `VTI`, `^IRX`) — for prices, splits and metadata.
+- **Kenneth French Data Library**: a download of the published factor files (nothing about you is sent).
+- **jsDelivr CDN**: your browser loads the Chart.js script (pinned version) when a page loads.
+
+No portfolio data — shares, prices, amounts, notes or values — is sent anywhere. Never commit real trades to a public repo.
 
 ## Running tests
 

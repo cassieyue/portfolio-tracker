@@ -185,6 +185,23 @@ function configureCap(n) {
   if (isNum(state.cap) && state.cap < lo) state.cap = null;
 }
 
+// Default cap, as app/engine/solver.py: round(max(0.25, 1.5/N), 2).
+function defaultCap(n) {
+  return Math.round(Math.max(0.25, 1.5 / n) * 100) / 100;
+}
+
+// After a failed first solve (other than <2 holdings) the payload carries no cap, so
+// enable the slider from the holdings count instead of leaving it stuck disabled.
+function enableCapDefault(n) {
+  const cap = $("#cap-input");
+  if (!isNum(n) || n < 2 || !cap.disabled) return;
+  configureCap(n);
+  const value = isNum(state.cap) ? state.cap : defaultCap(n);
+  cap.disabled = false;
+  cap.value = String(value);
+  $("#cap-out").textContent = pct1(value);
+}
+
 function setCapFromPayload(value) {
   const cap = $("#cap-input");
   if (!isNum(value)) return;
@@ -242,8 +259,10 @@ async function load() {
 
 function renderPayload(content, p) {
   if (p && "error" in p) {
+    const noHoldings = /Add trades|No current holdings/.test(p.error || "");
     if (p.error === NEED_TWO) configureCap(1); // disables the cap slider
-    const link = /Add trades/.test(p.error || "")
+    else if (!noHoldings) enableCapDefault(nHoldings);
+    const link = noHoldings
       ? ` <a href="#trades">Go to the Trades page</a>.` : "";
     content.innerHTML = `
       <div class="disclaimer" role="note">${esc(DISCLAIMER)}</div>

@@ -249,7 +249,8 @@ def test_frontend_assets_served(client, path):
 
 def test_index_loads_chartjs_and_main_module(client):
     html = client.get("/").text
-    assert "https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js" in html
+    assert ('<script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js" '
+            'crossorigin="anonymous"></script>') in html   # exact version pinned
     assert '<script type="module" src="/js/main.js">' in html
 
 

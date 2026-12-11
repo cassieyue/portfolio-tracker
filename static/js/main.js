@@ -71,6 +71,7 @@ function currentRoute() {
 
 async function renderRoute() {
   const name = currentRoute();
+  clearError(); // a previous page's error does not belong to the new one
   document.querySelectorAll(".tabs a").forEach((a) => {
     const active = a.dataset.route === name;
     a.classList.toggle("active", active);

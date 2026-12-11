@@ -150,6 +150,7 @@ details.more summary { cursor: pointer; color: var(--accent); font-weight: 500; 
 details.why summary { cursor: pointer; color: var(--accent); font-size: 12px; }
 details.why p { margin: 4px 0; }
 .saved { color: var(--gain); font-size: 12px; margin-left: 6px; }
+.saved.error { color: var(--loss); }
 .dup { font-weight: 400; color: #8a5a00; }
 
 .gain { color: var(--gain); }

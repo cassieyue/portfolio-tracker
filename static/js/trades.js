@@ -9,8 +9,18 @@ const BUCKETS = ["Large Cap", "Mid Cap", "Small Cap", "International", "Emerging
 const KINDS = [["BUY", "Buy"], ["SELL", "Sell"], ["DEPOSIT", "Deposit"], ["WITHDRAW", "Withdraw"]];
 const KIND_LABEL = Object.fromEntries(KINDS);
 const LOCAL_CCY_HINT = "Enter price in the stock's local currency";
+const PENCE_HINT = "London tickers: enter price in pence (GBp), as Yahoo quotes it";
+const HOLDINGS_NOTE = "Market value uses dividend-adjusted prices, so it can differ from shares × last price.";
+
+// Price hint for a ticker: pence for London (.L), local currency for other suffixes, else none.
+function priceHint(ticker) {
+  const t = String(ticker || "").trim().toUpperCase();
+  if (t.endsWith(".L")) return PENCE_HINT;
+  return t.includes(".") ? LOCAL_CCY_HINT : "";
+}
 
 let root = null;
+let loadId = 0; // guards loadAll against stale responses (superseded or navigated away)
 let holdings = [];
 let preview = null; // rows from /api/import/preview
 
@@ -82,7 +92,7 @@ export async function render(el) {
           <div class="field cash-only" hidden><label for="f-amount">Amount ($)</label><input id="f-amount" name="amount" type="number" min="0" step="any"></div>
           <div class="field field-wide"><label for="f-note">Note (optional)</label><input id="f-note" name="note" type="text"></div>
         </div>
-        <p id="ccy-hint" class="hint" hidden>${LOCAL_CCY_HINT}</p>
+        <p id="ccy-hint" class="hint" hidden></p>
         <details class="more">
           <summary>Add reason / thesis</summary>
           <div class="form-grid">
@@ -104,6 +114,7 @@ export async function render(el) {
 
     <section class="card" aria-labelledby="h-import">
       <h2 id="h-import">Import CSV</h2>
+      <p class="muted small">London tickers (.L): enter prices in pence (GBp), as Yahoo quotes them.</p>
       <div class="import-bar">
         <a href="/api/template.csv" class="btn btn-secondary" download>Download template</a>
         <label for="csv-file" class="file-label">Choose a CSV file</label>
@@ -119,15 +130,21 @@ export async function render(el) {
 }
 
 async function loadAll() {
-  await Promise.all([loadHoldings(), loadTargets(), loadEntries()]);
+  const id = ++loadId;
+  const marker = $("#holdings");
+  const live = () => id === loadId && marker.isConnected;
+  await Promise.all([loadHoldings(live), loadTargets(live), loadEntries(live)]);
 }
 
 // ---------------------------------------------------------------- holdings
-async function loadHoldings() {
+async function loadHoldings(live) {
   const box = $("#holdings");
   try {
-    holdings = (await get("/api/holdings")).holdings;
+    const data = await get("/api/holdings");
+    if (!live()) return;
+    holdings = data.holdings;
   } catch (err) {
+    if (!live()) return;
     holdings = [];
     box.innerHTML = `<p class="muted">Could not load holdings.</p>`;
     showError(err);
@@ -150,8 +167,8 @@ function renderHoldings() {
     const cls = signClass(h.unrealized_gain);
     const cash = h.ticker === "CASH";
     const tags = cash ? `<td class="muted">Cash</td><td class="muted">Cash</td>` : `
-      <td><select aria-label="Asset type for ${esc(h.ticker)}" data-field="asset_type">${options(ASSET_TYPES, h.asset_type)}</select></td>
-      <td><select aria-label="Cap bucket for ${esc(h.ticker)}" data-field="cap_bucket">${options(CAP_BUCKETS, h.cap_bucket)}</select>
+      <td><select aria-label="Asset type for ${esc(h.ticker)}" data-field="asset_type" data-prev="${esc(h.asset_type ?? "")}">${options(ASSET_TYPES, h.asset_type)}</select></td>
+      <td><select aria-label="Cap bucket for ${esc(h.ticker)}" data-field="cap_bucket" data-prev="${esc(h.cap_bucket ?? "")}">${options(CAP_BUCKETS, h.cap_bucket)}</select>
           <span class="saved" aria-live="polite"></span></td>`;
     return `<tr data-ticker="${esc(h.ticker)}">
       <td><strong>${esc(h.ticker)}</strong></td>
@@ -170,7 +187,8 @@ function renderHoldings() {
       <th>Ticker</th><th class="num">Shares</th><th class="num">Avg cost</th><th class="num">Last price</th>
       <th class="num">Market value</th><th class="num">Weight</th><th class="num">Unrealized $</th>
       <th class="num">Unrealized %</th><th>Asset type</th><th>Cap bucket</th>
-    </tr></thead><tbody>${rows}</tbody></table>`;
+    </tr></thead><tbody>${rows}</tbody></table>
+    <p class="muted small">${HOLDINGS_NOTE}</p>`;
   box.querySelectorAll("select").forEach((sel) => sel.addEventListener("change", () => saveTag(sel)));
 }
 
@@ -180,16 +198,23 @@ async function saveTag(sel) {
   const assetType = tr.querySelector('[data-field="asset_type"]').value;
   const capBucket = tr.querySelector('[data-field="cap_bucket"]').value;
   const mark = tr.querySelector(".saved");
+  mark.classList.remove("error");
   mark.textContent = "";
-  if (!assetType || !capBucket) return; // both needed before saving
+  if (!assetType || !capBucket) { // the API needs both; say so instead of silently not saving
+    mark.classList.add("error");
+    mark.textContent = `Pick ${assetType ? "a cap bucket" : "an asset type"} to save`;
+    return;
+  }
   try {
     await send("PUT", `/api/tags/${encodeURIComponent(ticker)}`, { asset_type: assetType, cap_bucket: capBucket });
+    tr.querySelectorAll("select[data-field]").forEach((s) => { s.dataset.prev = s.value; });
     const h = holdings.find((x) => x.ticker === ticker);
     if (h) Object.assign(h, { asset_type: assetType, cap_bucket: capBucket });
     updateActuals();
     mark.textContent = "✓ saved";
     setTimeout(() => { mark.textContent = ""; }, 2000);
   } catch (err) {
+    sel.value = sel.dataset.prev; // revert to the last saved value
     showError(err);
   }
 }
@@ -219,14 +244,16 @@ function updateTotal() {
   $("#tgt-msg").className = ok ? "form-msg" : "form-msg error";
 }
 
-async function loadTargets() {
+async function loadTargets(live) {
   try {
     const t = await get("/api/targets");
+    if (!live()) return;
     targetInputs().forEach((inp) => {
       const v = t[inp.dataset.bucket];
       inp.value = typeof v === "number" ? String(Number((v * 100).toFixed(4))) : "";
     });
   } catch (err) {
+    if (!live()) return;
     showError(err);
   }
   updateTotal();
@@ -277,8 +304,9 @@ function setKind(kind) {
 }
 
 function updateHint() {
-  const show = isTrade(currentKind()) && $("#f-ticker").value.includes(".");
-  $("#ccy-hint").hidden = !show;
+  const hint = isTrade(currentKind()) ? priceHint($("#f-ticker").value) : "";
+  $("#ccy-hint").textContent = hint;
+  $("#ccy-hint").hidden = !hint;
 }
 
 function wireEntryForm() {
@@ -328,11 +356,14 @@ async function submitEntry(ev) {
 // ---------------------------------------------------------------- trade log
 let entries = [];
 
-async function loadEntries() {
+async function loadEntries(live) {
   const box = $("#log");
   try {
-    entries = await get("/api/entries");
+    const data = await get("/api/entries");
+    if (!live()) return;
+    entries = data;
   } catch (err) {
+    if (!live()) return;
     box.innerHTML = `<p class="muted">Could not load trades.</p>`;
     showError(err);
     return;
@@ -405,6 +436,10 @@ function syncEditKind(tr) {
   const trade = isTrade(tr.querySelector('[name="kind"]').value);
   ["ticker", "shares", "price"].forEach((n) => { tr.querySelector(`[name="${n}"]`).disabled = !trade; });
   tr.querySelector('[name="amount"]').disabled = trade;
+  const ticker = tr.querySelector('[name="ticker"]').value;
+  const price = tr.querySelector('[name="price"]');
+  price.title = trade ? priceHint(ticker) : "";
+  price.placeholder = trade && ticker.trim().toUpperCase().endsWith(".L") ? "pence (GBp)" : "";
 }
 
 function rowError(id, msg) {
@@ -426,6 +461,7 @@ async function onLogClick(ev) {
     tr.outerHTML = editRow(e);
     const row = root.querySelector(`tr.editing[data-id="${id}"]`);
     row.querySelector('[name="kind"]').addEventListener("change", () => syncEditKind(row));
+    row.querySelector('[name="ticker"]').addEventListener("input", () => syncEditKind(row));
     syncEditKind(row);
   } else if (act === "cancel") {
     root.querySelector(`[data-error-for="${id}"]`)?.remove();
