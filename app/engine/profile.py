@@ -2,8 +2,6 @@
 attribution into one JSON-safe dict. MarketDataError propagates to the caller."""
 from __future__ import annotations
 
-import datetime as dt
-import math
 from datetime import date, timedelta
 from typing import Literal
 
@@ -16,6 +14,7 @@ from app.engine.attribution import (
     FUND_SECTOR, benchmark_weights, brinson, bucket_of, contribution, look_through,
 )
 from app.engine.factors import carhart
+from app.engine.jsonsafe import clean
 from app.engine.ledger import current_holdings, current_weights, daily_state, period_returns
 from app.engine.risk import avg_correlation, correlation, diversification_read, risk_contribution
 from app.models import Entry
@@ -32,27 +31,6 @@ NO_HOLDINGS = "No current holdings to attribute"
 _THRESHOLDS = {"total_return": 1, "ann_return": 1, "max_drawdown": 1, "ann_vol": 6,
                "sharpe": 6, "beta": 12, "treynor": 12, "tracking_error": 12,
                "information_ratio": 12}
-
-
-def _clean(obj):
-    """Recursively make obj JSON-safe: NaN/inf -> None, numpy -> Python, dates -> ISO."""
-    if isinstance(obj, dict):
-        return {str(k): _clean(v) for k, v in obj.items()}
-    if isinstance(obj, (list, tuple)):
-        return [_clean(v) for v in obj]
-    if isinstance(obj, np.ndarray):
-        return [_clean(v) for v in obj.tolist()]
-    if obj is None or obj is pd.NaT or obj is pd.NA:
-        return None
-    if isinstance(obj, (pd.Timestamp, dt.datetime)):
-        return obj.date().isoformat()
-    if isinstance(obj, date):
-        return obj.isoformat()
-    if isinstance(obj, np.generic):
-        obj = obj.item()
-    if isinstance(obj, float) and not math.isfinite(obj):
-        return None
-    return obj
 
 
 def _iso(idx) -> list[str]:
@@ -241,7 +219,7 @@ def build_profile(entries: list[Entry], market, tags: dict, targets: dict,
     if car is None:
         car = {"error": f"Needs 24 monthly returns (have {int(fac_ok.sum())})"}
 
-    return _clean({
+    return clean({
         "holdings": holdings.reset_index().to_dict("records"),
         "value_series": [{"date": d, "value": v} for d, v in zip(_iso(df.index), value)],
         "cumulative": {"dates": _iso(df.index), "portfolio": cum(df["port"]),
