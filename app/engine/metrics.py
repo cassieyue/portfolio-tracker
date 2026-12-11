@@ -32,7 +32,8 @@ def max_drawdown(r):
 
 
 def beta(r: pd.Series, bench: pd.Series) -> float:
-    return float(r.cov(bench) / bench.var())
+    df = pd.concat([r, bench], axis=1, join="inner").dropna()
+    return float(df.iloc[:, 0].cov(df.iloc[:, 1]) / df.iloc[:, 1].var())
 
 
 def treynor(r, rf, bench, k) -> float | None:

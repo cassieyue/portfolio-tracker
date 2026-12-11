@@ -44,3 +44,11 @@ def test_capm_beta_is_cov_over_var():
     rng = np.random.default_rng(2)
     ex = 0.9 * fac["MKTRF"] + rng.normal(0, 0.01, len(fac))
     assert abs(capm_beta(ex, fac["MKTRF"]) - ex.cov(fac["MKTRF"]) / fac["MKTRF"].var()) < 1e-12
+
+
+def test_capm_beta_uses_overlapping_rows_only():
+    fac = _fac(40)
+    rng = np.random.default_rng(3)
+    ex = (0.9 * fac["MKTRF"] + rng.normal(0, 0.01, 40)).iloc[10:]
+    sub = fac["MKTRF"].iloc[10:]
+    assert abs(capm_beta(ex, fac["MKTRF"]) - ex.cov(sub) / sub.var()) < 1e-12

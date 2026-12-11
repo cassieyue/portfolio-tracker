@@ -22,7 +22,10 @@ def avg_correlation(corr: pd.DataFrame) -> float:
     return float((m.sum() - np.trace(m)) / (n * (n - 1)))
 
 
-def diversification_read(avg: float) -> str:
+def diversification_read(avg: float) -> str | None:
+    """Strong/Moderate/Weak; None when avg is NaN (e.g. single holding)."""
+    if np.isnan(avg):
+        return None
     if avg < 0.2:
         return "Strong"
     if avg <= 0.5:

@@ -7,7 +7,8 @@ _FACTORS = ["MKTRF", "SMB", "HML", "UMD"]
 
 
 def capm_beta(excess: pd.Series, mktrf: pd.Series) -> float:
-    return float(excess.cov(mktrf) / mktrf.var())
+    df = pd.concat([excess, mktrf], axis=1, join="inner").dropna()
+    return float(df.iloc[:, 0].cov(df.iloc[:, 1]) / df.iloc[:, 1].var())
 
 
 def carhart(excess: pd.Series, fac: pd.DataFrame) -> dict | None:

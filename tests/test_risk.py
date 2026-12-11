@@ -37,3 +37,7 @@ def test_diversification_read():
     assert diversification_read(0.6) == "Weak"
     assert diversification_read(0.2) == "Moderate"
     assert diversification_read(0.5) == "Moderate"
+
+
+def test_diversification_read_nan_is_none():
+    assert diversification_read(float("nan")) is None

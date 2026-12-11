@@ -92,3 +92,11 @@ def test_performance_table_columns():
     t = m.performance_table(pf, rf, 12)
     assert list(t.columns) == ["Total_Return", "Ann_Volatility", "Sharpe_Ratio", "Max_Drawdown"]
     assert list(t.index) == ["P1", "P2"]
+
+
+def test_beta_uses_overlapping_rows_only():
+    rng = np.random.default_rng(4)
+    bench = S(rng.normal(0, 0.04, 40))
+    r = (0.8 * bench + rng.normal(0, 0.01, 40)).iloc[10:]
+    sub = bench.iloc[10:]
+    assert m.beta(r, bench) == pytest.approx(r.cov(sub) / sub.var())
