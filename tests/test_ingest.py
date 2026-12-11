@@ -198,3 +198,47 @@ def test_commit_revalidates_tampered_rows(tmp_path):
     with pytest.raises(ValueError):
         commit(s, rows, False, exists, TODAY)
     assert s.list() == []
+
+
+@pytest.mark.parametrize("field,val", [("kind", "FOO"), ("shares", "5"), ("shares", float("inf")),
+                                       ("price", float("nan")), ("shares", True)])
+def test_commit_rejects_tampered_fields(tmp_path, field, val):
+    s = make(tmp_path)
+    rows = preview(HDR + "2024-01-01,AAPL,BUY,1,1\n", [], exists, TODAY)
+    rows[0]["entry"][field] = val
+    with pytest.raises(ValueError):
+        commit(s, rows, False, exists, TODAY)
+    assert s.list() == []
+
+
+def test_commit_rejects_non_dict_rows(tmp_path):
+    s = make(tmp_path)
+    for bad in ["x", None, {"row": 1, "entry": "x"}, {"row": 1}]:
+        with pytest.raises(ValueError):
+            commit(s, [bad], False, exists, TODAY)
+
+
+def test_commit_oversell_against_store(tmp_path):
+    s = make(tmp_path)
+    s.add(buy(D(2024, 1, 1)))
+    rows = preview(HDR + "2024-02-01,AAPL,SELL,10,1\n", s.list(), exists, TODAY)
+    assert rows[0]["error"] is None
+    s.delete(s.list()[0].id)
+    s.add(buy(D(2024, 1, 1), sh=5))
+    with pytest.raises(ValueError, match="only 5 shares held"):
+        commit(s, rows, False, exists, TODAY)
+    assert len(s.list()) == 1
+
+
+def test_commit_unknown_ticker_at_commit(tmp_path):
+    s = make(tmp_path)
+    rows = preview(HDR + "2024-01-01,AAPL,BUY,1,1\n", [], exists, TODAY)
+    with pytest.raises(ValueError, match="Unknown ticker AAPL"):
+        commit(s, rows, False, lambda t: False, TODAY)
+    assert s.list() == []
+
+
+@pytest.mark.parametrize("v", ["inf", "nan", "-inf"])
+def test_normalize_rejects_non_finite(v):
+    with pytest.raises(ValueError):
+        normalize_row({"date": "2024-01-01", "side": "deposit", "amount": v})

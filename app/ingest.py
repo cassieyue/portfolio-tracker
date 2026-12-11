@@ -127,10 +127,38 @@ def _to_dict(e: Entry) -> dict:
             "note": e.note, "reason": e.reason, "thesis": e.thesis}
 
 
+def _num(v, name: str) -> float | None:
+    if v is None:
+        return None
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        raise ValueError(f"Invalid {name}")
+    return float(v)
+
+
+def _text(v) -> str:
+    if v is None:
+        return ""
+    if not isinstance(v, str):
+        raise ValueError("Invalid text field")
+    return v
+
+
 def _from_dict(d: dict) -> Entry:
-    return Entry(datetime.date.fromisoformat(d["date"]), d["kind"], d.get("ticker"),
-                 d.get("shares"), d.get("price"), d.get("amount"),
-                 d.get("note") or "", d.get("reason") or "", d.get("thesis") or "")
+    if not isinstance(d, dict):
+        raise ValueError("Invalid entry")
+    kind = d.get("kind")
+    if kind not in _KIND_ORDER:
+        raise ValueError(f"Invalid kind {kind!r}")
+    ticker = d.get("ticker")
+    if ticker is not None and not isinstance(ticker, str):
+        raise ValueError("Invalid ticker")
+    try:
+        date = datetime.date.fromisoformat(d["date"])
+    except (KeyError, TypeError):
+        raise ValueError("Invalid date") from None
+    return Entry(date, kind, ticker, _num(d.get("shares"), "shares"),
+                 _num(d.get("price"), "price"), _num(d.get("amount"), "amount"),
+                 _text(d.get("note")), _text(d.get("reason")), _text(d.get("thesis")))
 
 
 def _key(e: Entry) -> tuple:
@@ -171,14 +199,17 @@ def commit(store: Store, rows: list[dict], import_duplicates: bool,
     problems: list[str] = []
     entries: list[Entry] = []
     for r in rows:
+        if not isinstance(r, dict):
+            problems.append("Invalid row")
+            continue
         n = r.get("row")
         if r.get("error"):
             problems.append(f"Row {n}: {r['error']}")
             continue
         try:
-            e = _from_dict(r["entry"])
-        except (KeyError, TypeError, ValueError):
-            problems.append(f"Row {n}: invalid entry")
+            e = _from_dict(r.get("entry"))
+        except ValueError as ex:
+            problems.append(f"Row {n}: {ex}")
             continue
         if r.get("duplicate") and not import_duplicates:
             continue
