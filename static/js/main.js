@@ -1,19 +1,14 @@
 // App shell: hash router, global error banner, toast, "Refresh data", shared formatters.
 import { send } from "./api.js";
 import * as portfolio from "./portfolio.js";
+import * as solver from "./solver.js";
 import * as trades from "./trades.js";
-
-const placeholder = (title) => ({
-  render(el) {
-    el.innerHTML = `<section class="card"><h2>${title}</h2><p class="muted">Coming next</p></section>`;
-  },
-});
 
 // One line per page: each module exports render(el).
 const ROUTES = {
   trades,
   portfolio,
-  solver: placeholder("Weights Solver"),
+  solver,
 };
 const DEFAULT_ROUTE = "trades";
 

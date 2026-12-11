@@ -288,3 +288,44 @@ def test_profile_for_example_csv_has_every_key_the_page_reads(client, freq):
     assert all(set(m) == {"value", "reason"} for m in body["metrics"].values())
     assert all({"ticker", "weight"} <= set(h) for h in body["holdings"])
     assert all(set(a) == {"bucket", "target", "actual"} for a in body["allocation"])
+
+
+def test_solver_payload_has_every_key_the_solver_page_reads(tmp_path):
+    market = FakeMarket(meta={"AGG": {"quote_type": "ETF", "category": "Intermediate Core Bond"}})
+    client, _ = make_client(tmp_path, market, today=date(2026, 11, 20))
+    client.post("/api/entries", json=deposit(50000.0, d="2015-01-02"))
+    for t in ("AAPL", "MSFT", "AGG"):
+        client.post("/api/entries", json=entry(ticker=t, d="2015-01-05"))
+    body = client.get("/api/solver?years=10&window=60").json()
+    assert {"weights", "today", "cumulative", "performance", "sector_weights", "turnover",
+            "carhart", "assets", "frontier", "points", "cal", "two_fund", "train_period",
+            "test_period", "cap", "window", "notes", "disclaimer"} <= set(body)
+    names = [c["name"] for c in body["weights"]["columns"]]
+    assert names[0] == "YOURS"
+    for c in body["weights"]["columns"]:
+        assert {"name", "fit", "values"} <= set(c)
+        assert len(c["values"]) == len(body["weights"]["tickers"])
+    assert {"NOBD", "BD", "GMVP", "window"} <= set(body["today"])
+    assert {"start", "end"} <= set(body["today"]["window"])
+    for p in ("train_period", "test_period"):
+        assert {"start", "end"} <= set(body[p])
+    assert "dates" in body["cumulative"] and "YOURS" in body["cumulative"]
+    assert {"strategy", "sample", "Total_Return", "Sharpe_Ratio"} <= set(body["performance"][0])
+    assert {"ticker", "ann_mean", "ann_vol", "beta_spy"} == set(body["assets"][0])
+    assert {"ann_ret", "ann_vol"} == set(body["frontier"][0])
+    assert {"label", "ann_ret", "ann_vol"} == set(body["points"][0])
+    assert {"ann_ret", "ann_vol"} == set(body["cal"][0])
+    fit = body["carhart"]["YOURS"]
+    assert {"alpha", "alpha_p", "MKTRF", "MKTRF_p", "SMB", "SMB_p", "HML", "HML_p", "UMD",
+            "UMD_p", "adj_r2", "n"} == set(fit)
+    tf = body["two_fund"]
+    assert {"max_sharpe_bond_w", "min_var_bond_w", "stock_weights", "bond_weights",
+            "stock_ann_ret", "stock_ann_vol", "bond_ann_ret", "bond_ann_vol", "rf"} == set(tf)
+    assert set(body["sector_weights"]) == set(names)
+    assert set(body["turnover"]) == set(names)
+
+
+def test_solver_page_script_is_served(client):
+    r = client.get("/js/solver.js")
+    assert r.status_code == 200 and "export async function render" in r.text
+    assert "./solver.js" in client.get("/js/main.js").text
