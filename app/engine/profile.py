@@ -28,6 +28,7 @@ CAP_BUCKETS = ["Large Cap", "Mid Cap", "Small Cap", "International", "Emerging M
 FACTOR_NAMES = ["MKTRF", "SMB", "HML", "UMD"]
 RISK_MONTHS = 60
 NO_TARGETS = "Set target allocation to see attribution"
+NO_HOLDINGS = "No current holdings to attribute"
 _THRESHOLDS = {"total_return": 1, "ann_return": 1, "max_drawdown": 1, "ann_vol": 6,
                "sharpe": 6, "beta": 12, "treynor": 12, "tracking_error": 12,
                "information_ratio": 12}
@@ -150,6 +151,8 @@ def _brinson(targets, asset_class, w, tags, comp, df, agg_total) -> list | dict:
         wb = benchmark_weights(targets)
     except ValueError:
         return {"error": NO_TARGETS}
+    if sum(asset_class.values()) == 0:
+        return {"error": NO_HOLDINGS}
     rf_total = _compound(df["rf"]) if len(df) else 0.0
     rp = {"Cash": rf_total}
     for b in ("Equity", "Bonds"):
@@ -226,7 +229,7 @@ def build_profile(entries: list[Entry], market, tags: dict, targets: dict,
     bonds = frozenset(t for t, tag in tags.items() if tag.get("asset_type") == "Bond")
     lt = look_through(w, metas, fund_sectors, bonds) if len(w) else w
 
-    if targets:
+    if targets and sum(asset_class.values()) > 0:
         agg = market.returns(["AGG"], fetch_start, today, freq)["AGG"].reindex(df.index)
         agg_total = _compound(agg) if len(df) else 0.0
     else:

@@ -16,7 +16,7 @@ TAGS = {
     "AGG": {"asset_type": "Bond", "cap_bucket": "Bond"},
     "XYZ": {"asset_type": "Stock", "cap_bucket": "Small Cap"},
 }
-TARGETS = {"Large Cap": 60, "Small Cap": 10, "Bond": 25, "Cash": 5}
+TARGETS = {"Large Cap": 0.60, "Small Cap": 0.10, "Bond": 0.25, "Cash": 0.05}
 KEYS = {"holdings", "value_series", "cumulative", "metrics", "benchmark", "contribution",
         "concentration", "asset_class", "risk_contribution", "correlation", "sectors",
         "look_through", "brinson", "carhart", "allocation", "stand_in_periods", "notes"}
@@ -84,7 +84,9 @@ def test_all_keys_present_and_json_safe():
     assert [r["bucket"] for r in p["brinson"]][-1] == "TOTAL"
     assert p["carhart"]["n"] == 36
     alloc = {a["bucket"]: a for a in p["allocation"]}
-    assert alloc["Bond"]["target"] == 25 and alloc["Emerging Markets"]["target"] == 0
+    assert alloc["Bond"]["target"] == pytest.approx(0.25)
+    assert alloc["Emerging Markets"]["target"] == 0
+    assert sum(a["target"] for a in p["allocation"]) == pytest.approx(1)
     assert sum(a["actual"] for a in p["allocation"]) == pytest.approx(1)
     assert "Untagged" not in alloc
 
@@ -160,3 +162,12 @@ def test_short_price_history_adds_risk_note():
     entries = [_buy(date(2024, 7, 1), "NEW", 10, 10.5), _buy(date(2024, 7, 1), "AAPL", 1, 100.0)]
     p = build_profile(entries, FakeMarket(prices=prices), TAGS, TARGETS, today=TODAY)
     assert any(n.startswith("Risk uses") and "months of history" in n for n in p["notes"])
+
+
+def test_fully_sold_and_withdrawn_log_does_not_raise():
+    entries = [_buy(date(2025, 1, 3), "AAPL", 10, 100.0),
+               Entry(date=date(2025, 6, 2), kind="SELL", ticker="AAPL", shares=10, price=110.0),
+               Entry(date=date(2025, 6, 3), kind="WITHDRAW", amount=1100.0)]
+    p = build_profile(entries, FakeMarket(), TAGS, {"Large Cap": 0.6, "Bond": 0.4}, today=TODAY)
+    assert p["brinson"] == {"error": "No current holdings to attribute"}
+    json.dumps(p, allow_nan=False)
