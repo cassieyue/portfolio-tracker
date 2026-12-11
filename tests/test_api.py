@@ -238,3 +238,27 @@ def test_refresh(client):
 def test_static_index_served(client):
     r = client.get("/")
     assert r.status_code == 200 and "Portfolio Tracker" in r.text
+
+
+@pytest.mark.parametrize("path", ["/js/main.js", "/js/api.js", "/js/charts.js",
+                                  "/js/trades.js", "/css/style.css"])
+def test_frontend_assets_served(client, path):
+    assert client.get(path).status_code == 200
+
+
+def test_index_loads_chartjs_and_main_module(client):
+    html = client.get("/").text
+    assert "https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js" in html
+    assert '<script type="module" src="/js/main.js">' in html
+
+
+def test_example_csv_imports_cleanly(client):
+    from pathlib import Path
+    csv = (Path(__file__).resolve().parent.parent / "examples" / "example_trades.csv")
+    r = client.post("/api/import/preview",
+                    files={"file": ("example_trades.csv", csv.read_bytes(), "text/csv")})
+    rows = r.json()["rows"]
+    assert len(rows) >= 12 and not any(x["error"] for x in rows)
+    assert client.post("/api/import/commit", json={"rows": rows}).json()["added"] == len(rows)
+    held = {h["ticker"] for h in client.get("/api/holdings").json()["holdings"]} - {"CASH"}
+    assert held == {"AAPL", "MSFT", "VOO", "AGG"}

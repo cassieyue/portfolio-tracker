@@ -1,5 +1,31 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Portfolio Tracker</title></head>
-<body><p>Portfolio Tracker — UI coming in the next task</p></body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Portfolio Tracker</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script type="module" src="/js/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <h1 class="brand">Portfolio Tracker</h1>
+      <nav class="tabs" aria-label="Pages">
+        <a href="#trades" data-route="trades">Trades</a>
+        <a href="#portfolio" data-route="portfolio">My Portfolio</a>
+        <a href="#solver" data-route="solver">Weights Solver</a>
+      </nav>
+      <button type="button" id="refresh-btn" class="btn btn-secondary">Refresh data</button>
+    </div>
+  </header>
+  <div id="error-banner" class="banner" role="alert" hidden>
+    <span id="error-text"></span>
+    <button type="button" id="error-close" class="banner-close" aria-label="Dismiss error">&times;</button>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <main id="app" class="container"></main>
+</body>
 </html>

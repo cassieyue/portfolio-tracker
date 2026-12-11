@@ -1,0 +1,17 @@
+date,ticker,side,shares,price,amount,note,reason,thesis
+2019-01-15,,DEPOSIT,,,100000,example,,
+2019-01-15,AAPL,BUY,20,153.00,,example,Made-up trade for the demo,
+2019-03-11,MSFT,BUY,25,112.50,,example,,
+2019-06-03,VOO,BUY,30,252.40,,example,Core index position,Low-cost broad market exposure
+2019-09-16,XOM,BUY,40,74.20,,example,,
+2020-03-23,AGG,BUY,50,110.30,,example,Add bonds for ballast,
+2020-04-06,VOO,BUY,10,241.80,,example,,
+2021-02-08,MSFT,BUY,10,242.50,,example,,
+2021-08-16,AAPL,BUY,15,151.10,,example,,
+2022-05-12,AGG,BUY,40,100.10,,example,,
+2022-10-03,XOM,SELL,40,91.80,,example,Close the energy position,
+2023-03-15,MSFT,SELL,10,265.40,,example,Trim after a run-up,
+2023-07-10,VOO,BUY,8,404.20,,example,,
+2024-04-15,AAPL,BUY,10,172.70,,example,,
+2024-11-04,AGG,BUY,20,99.10,,example,,
+2025-06-30,VOO,BUY,5,568.30,,example,,
