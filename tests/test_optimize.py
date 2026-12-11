@@ -87,11 +87,21 @@ def test_two_fund_bond_below_rf_gives_no_max_sharpe():
     # Eb=-0.05, Es=0.08: den = -0.05*0.04 + 0.08*0.01 = -0.0012 <= 0 -> Sharpe minimum
     r = opt.two_fund(er_s=0.10, sd_s=0.20, er_b=-0.03, sd_b=0.10, cov_sb=0.0, rf=0.02)
     assert r["max_sharpe_bond_w"] is None
-    assert r["max_sharpe_reason"] == opt.TWO_FUND_BELOW_RF
-    assert r["max_sharpe_reason"] == (
-        "The bond fund's mean return is below the risk-free rate over this window, "
-        "so there is no positive-Sharpe stock/bond mix")
+    assert r["max_sharpe_reason"] == opt.TWO_FUND_NO_MAX
     assert r["min_var_bond_w"] == pytest.approx(0.04 / 0.05)
+
+
+def test_two_fund_stock_below_rf_also_gives_no_max_sharpe():
+    # Es=-0.05, Eb=0.01, equal vols, cov 0: den = 0.01*0.01 - 0.05*0.01 < 0
+    r = opt.two_fund(er_s=-0.03, sd_s=0.10, er_b=0.03, sd_b=0.10, cov_sb=0.0, rf=0.02)
+    assert r["max_sharpe_bond_w"] is None
+    assert r["max_sharpe_reason"] == opt.TWO_FUND_NO_MAX
+
+
+def test_two_fund_no_max_reason_names_neither_fund():
+    msg = opt.TWO_FUND_NO_MAX
+    assert "minimum-variance" in msg and "risk-free rate" in msg
+    assert "bond fund" not in msg and "no positive-Sharpe" not in msg
 
 
 def test_two_fund_near_zero_denominator_is_unstable():

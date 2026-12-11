@@ -81,8 +81,10 @@ def frontier(returns, n_points: int = 30, cap: float = 1.0, k: int = 12) -> pd.D
     return pd.DataFrame(rows, columns=["ann_ret", "ann_vol"])
 
 
-TWO_FUND_BELOW_RF = ("The bond fund's mean return is below the risk-free rate over this "
-                     "window, so there is no positive-Sharpe stock/bond mix")
+TWO_FUND_NO_MAX = ("The minimum-variance stock/bond mix earns less than the risk-free rate "
+                   "over this window, so the BKM formula lands on the lowest-Sharpe mix. The "
+                   "best Sharpe here needs unlimited leverage or shorting, so no max-Sharpe "
+                   "split is shown")
 TWO_FUND_UNSTABLE = ("The max-Sharpe stock/bond split is numerically unstable over this window "
                      "(the two funds' excess returns are nearly proportional to their risk)")
 _DEN_RTOL = 1e-9
@@ -100,7 +102,7 @@ def two_fund(er_s, sd_s, er_b, sd_b, cov_sb, rf) -> dict:
     if abs(den) <= _DEN_RTOL * scale:
         reason = TWO_FUND_UNSTABLE
     elif den < 0:
-        reason = TWO_FUND_BELOW_RF
+        reason = TWO_FUND_NO_MAX
     else:
         w = num / den
     return {
