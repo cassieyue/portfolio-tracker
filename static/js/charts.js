@@ -17,11 +17,16 @@ function draw(canvas, config) {
   return chart;
 }
 
-const baseOptions = {
-  responsive: true,
-  maintainAspectRatio: false,
-  plugins: { legend: { position: "bottom" } },
-};
+// A fresh options object per chart: Chart.js writes resolved scales into config.options,
+// and callers tweak scales/tooltips after creation, so nothing may be shared between charts.
+function baseOptions({ plugins = {}, ...rest } = {}) {
+  return {
+    responsive: true,
+    maintainAspectRatio: false,
+    ...rest,
+    plugins: { legend: { position: "bottom" }, ...plugins },
+  };
+}
 
 export function lineChart(canvas, { labels, series }) {
   const datasets = Object.entries(series).map(([name, values], i) => ({
@@ -30,7 +35,7 @@ export function lineChart(canvas, { labels, series }) {
   }));
   return draw(canvas, {
     type: "line", data: { labels, datasets },
-    options: { ...baseOptions, interaction: { mode: "index", intersect: false } },
+    options: baseOptions({ interaction: { mode: "index", intersect: false } }),
   });
 }
 
@@ -40,7 +45,7 @@ export function barChart(canvas, { labels, series }, { horizontal = false } = {}
   }));
   return draw(canvas, {
     type: "bar", data: { labels, datasets },
-    options: { ...baseOptions, indexAxis: horizontal ? "y" : "x" },
+    options: baseOptions({ indexAxis: horizontal ? "y" : "x" }),
   });
 }
 
@@ -48,12 +53,12 @@ export function donut(canvas, labels, values) {
   return draw(canvas, {
     type: "doughnut",
     data: { labels, datasets: [{ data: values, backgroundColor: labels.map((_, i) => color(i)) }] },
-    options: { ...baseOptions, plugins: { legend: { position: "right" } } },
+    options: baseOptions({ plugins: { legend: { position: "right" } } }),
   });
 }
 
-// datasets: [{label, data: [{x, y}, ...]}, ...]
-export function scatter(canvas, datasets) {
+// datasets: [{label, data: [{x, y}, ...]}, ...]; options: extra Chart.js options (scales, plugins).
+export function scatter(canvas, datasets, options = {}) {
   return draw(canvas, {
     type: "scatter",
     data: {
@@ -61,7 +66,7 @@ export function scatter(canvas, datasets) {
         backgroundColor: color(i), borderColor: color(i), pointRadius: 4, ...d,
       })),
     },
-    options: baseOptions,
+    options: baseOptions(options),
   });
 }
 

@@ -467,21 +467,24 @@ function renderFrontier(p) {
     ...strategyPts.map((pt) => ({ label: pt.label, data: xy([pt]), pointRadius: 6 })),
     { label: "Individual assets", data: xy(assetPts), pointRadius: 4, pointStyle: "triangle" },
   ];
-  const chart = drawChart($("#frontier-chart"), (c) => scatter(c, datasets));
-  if (!chart) return;
-  chart.options.scales.x.title = { display: true, text: "Annualized volatility" };
-  chart.options.scales.y.title = { display: true, text: "Annualized return" };
-  chart.options.scales.x.ticks = { callback: (v) => `${Number(v).toFixed(0)}%` };
-  chart.options.scales.y.ticks = { callback: (v) => `${Number(v).toFixed(0)}%` };
-  chart.options.plugins.tooltip = {
-    callbacks: {
-      label: (ctx) => {
-        const name = ctx.raw.label ?? ctx.dataset.label;
-        return `${name}: vol ${ctx.parsed.x.toFixed(2)}%, return ${ctx.parsed.y.toFixed(2)}%`;
+  const pctTicks = () => ({ callback: (v) => `${Number(v).toFixed(0)}%` });
+  const chart = drawChart($("#frontier-chart"), (c) => scatter(c, datasets, {
+    scales: {
+      x: { title: { display: true, text: "Annualized volatility" }, ticks: pctTicks() },
+      y: { title: { display: true, text: "Annualized return" }, ticks: pctTicks() },
+    },
+    plugins: {
+      tooltip: {
+        callbacks: {
+          label: (ctx) => {
+            const name = ctx.raw.label ?? ctx.dataset.label;
+            return `${name}: vol ${ctx.parsed.x.toFixed(2)}%, return ${ctx.parsed.y.toFixed(2)}%`;
+          },
+        },
       },
     },
-  };
-  chart.update();
+  }));
+  if (!chart) return;
   wrap.insertAdjacentHTML("beforeend",
     `<p class="muted small">Estimated on today's window (${period(p.today && p.today.window)}). Hover a point for its label.</p>`);
 }
