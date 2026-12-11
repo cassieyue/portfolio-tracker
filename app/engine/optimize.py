@@ -1,0 +1,80 @@
+"""Historical portfolio optimizers (SLSQP, as in the course class)."""
+import numpy as np
+import pandas as pd
+import scipy.optimize as sco
+
+# Variances are ~1e-3, below SLSQP's default ftol; scaling keeps the minimizer, fixes early stops.
+_SCALE = 1e4
+
+
+def check_cap(n: int, cap: float) -> None:
+    if cap < 1 / n - 1e-9:
+        raise ValueError(f"cap must be at least 1/N = {1 / n:.4f}")
+
+
+def neg_sharpe(w, returns: pd.DataFrame, rf: pd.Series, k: int = 12) -> float:
+    ex = returns.values @ np.asarray(w) - rf.values
+    ex = pd.Series(ex)
+    return -(ex.mean() / ex.std()) * np.sqrt(k)
+
+
+def _solve(fun, n, bounds, extra_constraints=()):
+    cons = [{"type": "eq", "fun": lambda w: w.sum() - 1}, *extra_constraints]
+    return sco.minimize(fun, x0=np.full(n, 1 / n), bounds=bounds, constraints=cons)
+
+
+def max_sharpe(returns, rf, cap: float = 1.0, allow_short: bool = False) -> pd.Series:
+    n = returns.shape[1]
+    if not allow_short:
+        check_cap(n, cap)
+    bounds = None if allow_short else [(0, cap)] * n
+    res = _solve(lambda w: neg_sharpe(w, returns, rf), n, bounds)
+    return pd.Series(res.x, index=returns.columns)
+
+
+def gmvp(returns, cap: float = 1.0) -> pd.Series:
+    n = returns.shape[1]
+    check_cap(n, cap)
+    cov = returns.cov().values
+    res = _solve(lambda w: _SCALE * (w @ cov @ w), n, [(0, cap)] * n)
+    return pd.Series(res.x, index=returns.columns)
+
+
+def clean(w: pd.Series) -> pd.Series:
+    return w.clip(lower=0).round(2)
+
+
+def rolling(returns, rf, window: int, cap: float = 1.0) -> pd.DataFrame:
+    rows = {}
+    for end in range(window, len(returns) + 1):
+        r = returns.iloc[end - window:end]
+        rows[returns.index[end - 1]] = clean(max_sharpe(r, rf.loc[r.index], cap=cap))
+    return pd.DataFrame.from_dict(rows, orient="index", columns=returns.columns)
+
+
+def frontier(returns, n_points: int = 30, cap: float = 1.0, k: int = 12) -> pd.DataFrame:
+    n = returns.shape[1]
+    check_cap(n, cap)
+    mu = returns.mean().values * k
+    cov = returns.cov().values * k
+    bounds = [(0, cap)] * n
+    w0 = _solve(lambda w: _SCALE * (w @ cov @ w), n, bounds).x
+    lo, hi = float(w0 @ mu), float(mu.max())
+    rows = []
+    for t in np.linspace(lo, hi, n_points):
+        res = _solve(lambda w: _SCALE * (w @ cov @ w), n, bounds,
+                     [{"type": "eq", "fun": lambda w, t=t: w @ mu - t}])
+        if res.success:
+            rows.append((t, float(np.sqrt(res.x @ cov @ res.x))))
+    return pd.DataFrame(rows, columns=["ann_ret", "ann_vol"])
+
+
+def two_fund(er_s, sd_s, er_b, sd_b, cov_sb, rf) -> dict:
+    """Annualized inputs. BKM Eq. 6.10 on excess returns; weights are for the bond fund."""
+    es, eb = er_s - rf, er_b - rf
+    num = eb * sd_s**2 - es * cov_sb
+    den = eb * sd_s**2 + es * sd_b**2 - (eb + es) * cov_sb
+    return {
+        "max_sharpe_bond_w": num / den,
+        "min_var_bond_w": (sd_s**2 - cov_sb) / (sd_s**2 + sd_b**2 - 2 * cov_sb),
+    }
