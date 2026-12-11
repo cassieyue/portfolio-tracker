@@ -161,7 +161,7 @@ def test_two_fund_with_bond_ticker():
     returns, factors, spy = _inputs()
     out = run_solver(returns, factors, spy, CURRENT, SECTORS, bond_tickers=["AGG"])
     tf = out["two_fund"]
-    assert {"max_sharpe_bond_w", "min_var_bond_w"} <= set(tf)
+    assert {"max_sharpe_bond_w", "max_sharpe_reason", "min_var_bond_w"} <= set(tf)
     assert tf["bond_weights"] == {"AGG": 1.0}
     assert set(tf["stock_weights"]) == {"AAPL", "MSFT", "XOM"}
     json.dumps(out, allow_nan=False)

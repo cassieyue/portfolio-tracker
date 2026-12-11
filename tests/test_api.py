@@ -319,8 +319,8 @@ def test_solver_payload_has_every_key_the_solver_page_reads(tmp_path):
     assert {"alpha", "alpha_p", "MKTRF", "MKTRF_p", "SMB", "SMB_p", "HML", "HML_p", "UMD",
             "UMD_p", "adj_r2", "n"} == set(fit)
     tf = body["two_fund"]
-    assert {"max_sharpe_bond_w", "min_var_bond_w", "stock_weights", "bond_weights",
-            "stock_ann_ret", "stock_ann_vol", "bond_ann_ret", "bond_ann_vol", "rf"} == set(tf)
+    assert {"max_sharpe_bond_w", "max_sharpe_reason", "min_var_bond_w", "stock_weights",
+            "bond_weights", "stock_ann_ret", "stock_ann_vol", "bond_ann_ret", "bond_ann_vol", "rf"} == set(tf)
     assert set(body["sector_weights"]) == set(names)
     assert set(body["turnover"]) == set(names)
 

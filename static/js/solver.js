@@ -592,7 +592,8 @@ function renderTwoFund(p) {
     ? `<strong>${pct1(1 - bondW)}</strong> stocks / <strong>${pct1(bondW)}</strong> bonds` : "—");
   $("#two-fund").innerHTML = `
     <dl class="stat-list">
-      <div><dt>Max-Sharpe mix</dt><dd>${split(tf.max_sharpe_bond_w)}</dd></div>
+      <div><dt>Max-Sharpe mix</dt><dd>${tf.max_sharpe_reason
+        ? `<span class="muted">${esc(tf.max_sharpe_reason)}</span>` : split(tf.max_sharpe_bond_w)}</dd></div>
       <div><dt>Minimum-variance mix</dt><dd>${split(tf.min_var_bond_w)}</dd></div>
     </dl>
     <table class="data-table two-fund-table">
