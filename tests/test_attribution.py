@@ -48,13 +48,13 @@ def test_benchmark_weights():
 def test_brinson_sums_to_active_return():
     wp = {"Equity": 0.7, "Bonds": 0.2, "Cash": 0.1}
     rp = {"Equity": 0.08, "Bonds": 0.02, "Cash": 0.01}
-    wb = {"Equity": 0.6, "Bonds": 0.3}
+    wb = {"Equity": 0.6, "Bonds": 0.3, "Cash": 0.1}
     rb = {"Equity": 0.07, "Bonds": 0.03, "Cash": 0.01}
     df = brinson(wp, rp, wb, rb)
     assert list(df.index) == ["Equity", "Bonds", "Cash", "TOTAL"]
     assert list(df.columns) == ["wp", "wb", "rp", "rb", "allocation", "selection", "interaction", "total"]
     Rp = 0.7 * 0.08 + 0.2 * 0.02 + 0.1 * 0.01
-    Rb = 0.6 * 0.07 + 0.3 * 0.03
+    Rb = 0.6 * 0.07 + 0.3 * 0.03 + 0.1 * 0.01
     t = df.loc["TOTAL"]
     assert t["allocation"] + t["selection"] + t["interaction"] == pytest.approx(Rp - Rb)
     assert t["total"] == pytest.approx(Rp - Rb)
